@@ -1,7 +1,7 @@
 #ifndef SERVO_CONTROL_H
 #define SERVO_CONTROL_H
 
-#include <Servo.h>
+#include <ESP32Servo.h>
 #include "animations.h"
 
 // ============================================================
@@ -36,7 +36,7 @@
 // CONFIGURATION
 // ============================================================
 
-const int SERVO_PIN    = 5;     // D1 (GPIO5) on NodeMCU 1.0
+const int SERVO_PIN    = 9;     // D9 on Arduino Nano ESP32
 const int SERVO_MIN_US = 544;   // microseconds at 0 degrees — tune to your servo
 const int SERVO_MAX_US = 2400;  // microseconds at 180 degrees — tune to your servo
 

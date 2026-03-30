@@ -1,8 +1,8 @@
-#ifndef WEBSERVER_H
-#define WEBSERVER_H
+#ifndef HAT_WEBSERVER_H
+#define HAT_WEBSERVER_H
 
-#include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
+#include <WiFi.h>
+#include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <EEPROM.h>
 #include "mmwave.h"
@@ -10,7 +10,7 @@
 
 // ============================================================
 // webserver.h — WiFi AP+STA, HTTP settings page, WebSocket console
-// NodeMCU 1.0 (ESP8266)
+// Arduino Nano ESP32 (NORA-W106 / ESP32-S3)
 // ============================================================
 //
 // QUICK SETUP — call in setup() after initServo():
@@ -298,7 +298,7 @@ static void _loadSettings() {
 // INTERNAL STATE
 // ============================================================
 
-static ESP8266WebServer _httpServer(80);
+static WebServer _httpServer(80);
 static WebSocketsServer _wsServer(81);
 
 
@@ -461,4 +461,4 @@ void webServerTick() {
 }
 
 
-#endif
+#endif // HAT_WEBSERVER_H

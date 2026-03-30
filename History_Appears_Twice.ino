@@ -1,25 +1,19 @@
 // ============================================================
 // main.ino — Servo Animation Presence System
-// NodeMCU 1.0 (ESP8266)
+// Arduino Nano ESP32 (NORA-W106 / ESP32-S3)
 // ============================================================
-// NOTE: ESP8266 hardware UART (Serial) shares pins with the USB
-// chip, so the mmWave sensor uses SoftwareSerial (D5=RX, D6=TX).
-// At 115200 baud this can be unreliable — if readings look
-// corrupted, switch to Arduino Nano ESP32 which has multiple
-// hardware UARTs (Serial2 for sensor, Serial for USB).
-//
-// Serial is used only during setup() to print the WiFi IP address.
-// All runtime logging goes to the WebSocket console (webserver.h).
+// mmWave sensor on Serial1 — the physical RX/TX pins on the
+// Nano header. Serial (USB CDC) is used only during setup()
+// to print the WiFi IP address. All runtime logging goes to
+// the WebSocket console (webserver.h).
 
-#include <SoftwareSerial.h>
 #include "mmwave.h"
 #include "animations.h"
 #include "servo_control.h"
 #include "webserver.h"
 
-// mmWave sensor on SoftwareSerial — RX=D5 (GPIO14), TX=D6 (GPIO12)
-SoftwareSerial sensorSerial(D5, D6);
-MmWave mmwave(sensorSerial);
+// mmWave sensor on hardware UART — RX=D0, TX=D1 (Nano header pins)
+MmWave mmwave(Serial1);
 
 // ============================================================
 // TUNING — adjust these for each space
@@ -146,8 +140,8 @@ const char* zoneName(int zone) {
 // ============================================================
 
 void setup() {
-  Serial.begin(115200);       // used by initWebServer() to print IP, then goes quiet
-  sensorSerial.begin(115200);
+  Serial.begin(115200);        // used by initWebServer() to print IP, then goes quiet
+  Serial1.begin(115200);       // mmWave sensor on hardware UART
 
   randomSeed(analogRead(A0));
   initServo();
