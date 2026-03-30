@@ -6,7 +6,7 @@
 #include <WebSocketsServer.h>
 #include <ESPmDNS.h>
 #include <EEPROM.h>
-#include <LittleFS.h>
+#include <Preferences.h>
 #include "mmwave.h"
 #include "servo_control.h"
 #include "animations.h"
@@ -288,12 +288,17 @@ a:hover{color:#888}
 
 <div class="card">
 <h2>Export</h2>
-<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
   <span style="color:#555;font-size:11px">Name:</span>
-  <input type="text" id="animName" placeholder="kf_my_animation" oninput="updateCode()">
-  <button onclick="copyCode()">Copy</button>
+  <input type="text" id="animName" placeholder="my_animation" oninput="updateCode()">
+</div>
+<div style="display:flex;gap:14px;margin-bottom:8px">
+  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_close" onchange="updateCode()"> close</label>
+  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_near" checked onchange="updateCode()"> near</label>
+  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_far" onchange="updateCode()"> far</label>
 </div>
 <textarea id="codeOut" readonly></textarea>
+<div class="btns"><button onclick="copyCode()">Copy JSON</button></div>
 </div>
 
 <script>
@@ -403,27 +408,21 @@ function toggleLoop(){
 
 function step(d){fetch('/teststep?d='+d);}
 
-function padL(n,w){var s=String(n);while(s.length<w)s=' '+s;return s;}
+function buildExportJson(){
+  if(!parsedFrames.length)return'';
+  var name=document.getElementById('animName').value.trim()||'my_animation';
+  var zones=['close','near','far'].filter(function(z){return document.getElementById('ez_'+z).checked;});
+  var kfLines=parsedFrames.map(function(f){return'    ['+f.pos+', '+f.travel+', '+f.hold+']';}).join(',\n');
+  return'{\n  "name": "'+name+'",\n  "zones": '+JSON.stringify(zones)+',\n  "keyframes": [\n'+kfLines+'\n  ]\n}';
+}
 
 function updateCode(){
-  var name=document.getElementById('animName').value||'NAME_HERE';
-  if(!parsedFrames.length){document.getElementById('codeOut').value='';return;}
-  var c='static Keyframe '+name+'[] = {\n//  pos  travel  hold\n';
-  parsedFrames.forEach(function(f){
-    c+='  { '+padL(f.pos,3)+', '+padL(f.travel,4)+', '+padL(f.hold,5)+' },\n';
-  });
-  c+='};';
-  document.getElementById('codeOut').value=c;
+  document.getElementById('codeOut').value=buildExportJson();
 }
 
 function copyCode(){
-  if(!parsedFrames.length)return;
-  var name=document.getElementById('animName').value.trim()||'NAME_HERE';
-  var c='static Keyframe '+name+'[] = {\n//  pos  travel  hold\n';
-  parsedFrames.forEach(function(f){
-    c+='  { '+padL(f.pos,3)+', '+padL(f.travel,4)+', '+padL(f.hold,5)+' },\n';
-  });
-  c+='};';
+  var c=buildExportJson();
+  if(!c)return;
   document.getElementById('codeOut').value=c;
   navigator.clipboard.writeText(c).catch(function(){
     var ta=document.getElementById('codeOut');ta.select();document.execCommand('copy');
@@ -450,19 +449,35 @@ static const char PAGE_ANIMATIONS[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:680px}
 h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
 .card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
-textarea{width:100%;background:#000;border:1px solid #444;color:#0f0;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px;height:420px}
-button{background:#222;border:1px solid #444;color:#ddd;padding:6px 14px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
+textarea{width:100%;background:#000;border:1px solid #444;color:#0f0;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
+#editor{height:260px}
+#addKf{height:90px;color:#eee}
+button{background:#222;border:1px solid #444;color:#ddd;padding:6px 12px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
 button:hover{background:#2a2a2a;border-color:#666}
-button.danger{border-color:#633;color:#f66}
-button.danger:hover{background:#2a0000}
+button.on{border-color:#f80;color:#f80}
 .btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
-#msg{font-size:11px;margin-top:8px;color:#555}
+#msg{font-size:11px;color:#555}
 #msg.ok{color:#0f0}
 #msg.err{color:#f66}
 .hint{color:#333;font-size:11px;margin-top:6px}
 .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 a{color:#333;font-size:11px;text-decoration:none;font-family:monospace}
 a:hover{color:#888}
+.acard{background:#111;border:1px solid #222;padding:9px 12px;margin-bottom:5px;border-radius:2px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.acard:last-child{margin-bottom:0}
+.aleft{flex:1;min-width:0}
+.aname{color:#eee;font-size:13px;margin-bottom:4px}
+.atags{display:flex;gap:4px;flex-wrap:wrap}
+.tag{font-size:10px;padding:1px 6px;border-radius:10px;border:1px solid}
+.tag.close{background:#2a1a1a;border-color:#4a2a2a;color:#a55}
+.tag.near{background:#1a1a2a;border-color:#2a2a4a;color:#55a}
+.tag.far{background:#1a2a1a;border-color:#2a3a2a;color:#5a8}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.lbl{width:55px;color:#555;font-size:11px;flex-shrink:0}
+input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px;flex:1}
+.zcheck{display:flex;gap:14px;margin-bottom:8px}
+.zcheck label{color:#666;font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer}
+#wsStatus{color:#555;font-size:11px;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -471,11 +486,39 @@ a:hover{color:#888}
   <span style="color:#fff;font-size:12px;letter-spacing:1px">ANIMATIONS</span>
   <a href="/">← settings</a>
 </div>
+<div id="wsStatus">connecting...</div>
 
 <div class="card">
-<h2>animations.json</h2>
+<h2>System</h2>
+<div class="btns">
+  <button id="testBtn" onclick="toggleTestMode()">⏸ Pause System</button>
+  <button id="stopBtn" onclick="stopAnim()" style="display:none">■ Stop</button>
+</div>
+<p class="hint" style="margin-top:8px">Pause the state machine before testing animations.</p>
+</div>
+
+<div class="card">
+<h2>Animation Library</h2>
+<div id="animCards"><p class="hint">Loading...</p></div>
+</div>
+
+<div class="card">
+<h2>Add Animation</h2>
+<div class="row"><span class="lbl">Name</span><input type="text" id="addName" placeholder="my_animation"></div>
+<div class="zcheck">
+  <label><input type="checkbox" id="az_close"> close</label>
+  <label><input type="checkbox" id="az_near" checked> near</label>
+  <label><input type="checkbox" id="az_far"> far</label>
+</div>
+<textarea id="addKf" placeholder="90, 0, 200&#10;60, 150, 300&#10;90, 150, 400" spellcheck="false"></textarea>
+<p class="hint">One keyframe per line — position°, travel_ms, hold_ms</p>
+<div class="btns"><button onclick="addAnimation()">+ Add to Library</button></div>
+</div>
+
+<div class="card">
+<h2>JSON Editor</h2>
 <textarea id="editor" spellcheck="false"></textarea>
-<p class="hint">Edit JSON directly. Each animation needs a name, zones array (close/near/far/all), and keyframes as [position, travel_ms, hold_ms] rows.</p>
+<p class="hint">Direct edit — or use Add Animation above and save here.</p>
 <div class="btns">
   <button onclick="saveAnimations()">Save &amp; Reload</button>
   <button onclick="loadFromDevice()">Revert</button>
@@ -483,61 +526,125 @@ a:hover{color:#888}
 </div>
 </div>
 
-<div class="card">
-<h2>Zone reference</h2>
-<p class="hint" style="color:#555;line-height:1.8">
-  <b style="color:#777">close</b> — 0 to CLOSE_MAX cm<br>
-  <b style="color:#777">near</b> &nbsp;— CLOSE_MAX to NEAR_MAX cm<br>
-  <b style="color:#777">far</b> &nbsp;&nbsp;— NEAR_MAX to FAR_MAX cm<br>
-  <b style="color:#777">all</b> &nbsp;&nbsp;— shorthand for all three zones
-</p>
-</div>
-
 <script>
-function setMsg(txt, type) {
-  var el = document.getElementById('msg');
-  el.textContent = txt;
-  el.className = type || '';
+var ws, testMode=false, currentAnims=[], currentHome='home';
+
+function connect(){
+  ws=new WebSocket('ws://'+location.hostname+':81/');
+  ws.onopen=function(){setWs('connected','#0f0');};
+  ws.onclose=function(){setWs('disconnected','#f66');setTimeout(connect,2000);};
+  ws.onmessage=function(){};
+}
+function setWs(m,c){var el=document.getElementById('wsStatus');el.textContent=m;el.style.color=c;}
+connect();
+
+function formatAnimJson(data){
+  var out='{\n  "home": '+JSON.stringify(data.home||'home')+',\n  "animations": [\n';
+  var anims=data.animations||[];
+  anims.forEach(function(a,i){
+    out+='    {\n';
+    out+='      "name": '+JSON.stringify(a.name)+',\n';
+    out+='      "zones": '+JSON.stringify(a.zones)+',\n';
+    out+='      "keyframes": [\n';
+    a.keyframes.forEach(function(kf,ki){
+      out+='        '+JSON.stringify(kf)+(ki<a.keyframes.length-1?',':'')+'\n';
+    });
+    out+='      ]\n    }'+(i<anims.length-1?',':'')+'\n';
+  });
+  return out+'  ]\n}';
 }
 
-function loadFromDevice() {
-  setMsg('Loading...', '');
-  fetch('/animations.json')
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.text();
+function loadFromDevice(){
+  setMsg('Loading...','');
+  fetch('/animations/json')
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(data){
+      currentAnims=data.animations||[];
+      currentHome=data.home||'home';
+      document.getElementById('editor').value=formatAnimJson(data);
+      renderCards();
+      setMsg('Loaded — '+currentAnims.length+' animations','ok');
     })
-    .then(function(txt) {
-      // Pretty-print if valid JSON
-      try { txt = JSON.stringify(JSON.parse(txt), null, 2); } catch(e) {}
-      document.getElementById('editor').value = txt;
-      setMsg('Loaded from device', 'ok');
-    })
-    .catch(function(e) { setMsg('Load failed: ' + e.message, 'err'); });
+    .catch(function(e){setMsg('Load failed: '+e.message,'err');});
 }
 
-function saveAnimations() {
-  var txt = document.getElementById('editor').value;
-  // Validate JSON before sending
-  try { JSON.parse(txt); } catch(e) {
-    setMsg('Invalid JSON: ' + e.message, 'err');
-    return;
-  }
-  setMsg('Saving...', '');
-  fetch('/animations/save', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: txt
-  })
-  .then(function(r) {
-    if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
-    return r.text();
-  })
-  .then(function(msg) { setMsg(msg, 'ok'); })
-  .catch(function(e)  { setMsg('Save failed: ' + e.message, 'err'); });
+function renderCards(){
+  var el=document.getElementById('animCards');
+  if(!currentAnims.length){el.innerHTML='<p class="hint">No animations loaded.</p>';return;}
+  el.innerHTML=currentAnims.map(function(a,i){
+    var tags=(a.zones||[]).map(function(z){return '<span class="tag '+z+'">'+z+'</span>';}).join('');
+    return '<div class="acard">'+
+      '<div class="aleft">'+
+        '<div class="aname">'+a.name+(a.name===currentHome?' <span style="color:#555;font-size:10px">(home)</span>':'')+'</div>'+
+        '<div class="atags">'+tags+'</div>'+
+      '</div>'+
+      '<button onclick="playAnim('+i+')" style="flex-shrink:0;border-color:#2a4a2a;color:#4a8">▶</button>'+
+    '</div>';
+  }).join('');
 }
 
-// Load current JSON on page open
+function playAnim(idx){
+  var anim=currentAnims[idx];
+  if(!anim)return;
+  if(!testMode){testMode=true;fetch('/testmode?v=1');updateTestBtn();}
+  document.getElementById('stopBtn').style.display='inline-block';
+  var body=anim.keyframes.map(function(kf){return kf.join(', ');}).join('\n');
+  fetch('/testplay',{method:'POST',body:body});
+  setMsg('Playing: '+anim.name,'ok');
+}
+
+function stopAnim(){fetch('/teststop');setMsg('Stopped','');}
+
+function toggleTestMode(){
+  testMode=!testMode;
+  fetch('/testmode?v='+(testMode?'1':'0'));
+  if(!testMode){fetch('/teststop');document.getElementById('stopBtn').style.display='none';}
+  updateTestBtn();
+}
+
+function updateTestBtn(){
+  var b=document.getElementById('testBtn');
+  b.textContent=testMode?'▶ Resume System':'⏸ Pause System';
+  b.className=testMode?'on':'';
+}
+
+function addAnimation(){
+  var name=document.getElementById('addName').value.trim();
+  if(!name){setMsg('Name required','err');return;}
+  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
+  if(!zones.length){setMsg('Select at least one zone','err');return;}
+  var keyframes=[];
+  document.getElementById('addKf').value.split('\n').forEach(function(line){
+    line=line.trim();
+    if(!line||line.startsWith('//'))return;
+    var p=line.split(',');
+    if(p.length>=3)keyframes.push([parseInt(p[0]),parseInt(p[1]),parseInt(p[2])]);
+  });
+  if(!keyframes.length){setMsg('No valid keyframes','err');return;}
+  var txt=document.getElementById('editor').value;
+  var data;
+  try{data=JSON.parse(txt);}catch(e){setMsg('Fix JSON errors first','err');return;}
+  data.animations.push({name:name,zones:zones,keyframes:keyframes});
+  document.getElementById('editor').value=formatAnimJson(data);
+  currentAnims=data.animations;
+  renderCards();
+  setMsg('"'+name+'" added — hit Save & Reload to persist','ok');
+  document.getElementById('addName').value='';
+  document.getElementById('addKf').value='';
+}
+
+function saveAnimations(){
+  var txt=document.getElementById('editor').value;
+  try{JSON.parse(txt);}catch(e){setMsg('Invalid JSON: '+e.message,'err');return;}
+  setMsg('Saving...','');
+  fetch('/animations/save',{method:'POST',headers:{'Content-Type':'application/json'},body:txt})
+    .then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t);});return r.text();})
+    .then(function(m){setMsg(m,'ok');loadFromDevice();})
+    .catch(function(e){setMsg('Save failed: '+e.message,'err');});
+}
+
+function setMsg(txt,type){var el=document.getElementById('msg');el.textContent=txt;el.className=type||'';}
+
 loadFromDevice();
 </script>
 </body>
@@ -782,22 +889,22 @@ static void _handleAnimationsPage() {
   _httpServer.send(200, "text/html", FPSTR(PAGE_ANIMATIONS));
 }
 
-// Serve the raw JSON file directly so the editor can fetch it.
+// Serve the stored JSON so the browser editor can fetch it.
 static void _handleAnimationsJson() {
-  if (!LittleFS.exists(ANIMATIONS_FILE)) {
-    _httpServer.send(404, "text/plain", "animations.json not found");
+  Preferences prefs;
+  prefs.begin(ANIM_NVS_NS, true);
+  bool hasKey = prefs.isKey(ANIM_NVS_KEY);
+  String json = hasKey ? prefs.getString(ANIM_NVS_KEY, "") : "";
+  prefs.end();
+
+  if (!hasKey || json.length() == 0) {
+    _httpServer.send(404, "text/plain", "No animations saved yet");
     return;
   }
-  File f = LittleFS.open(ANIMATIONS_FILE, "r");
-  if (!f) {
-    _httpServer.send(500, "text/plain", "Failed to open file");
-    return;
-  }
-  _httpServer.streamFile(f, "application/json");
-  f.close();
+  _httpServer.send(200, "application/json", json);
 }
 
-// Receive a new JSON body, write it to LittleFS, then reload animations.
+// Receive a new JSON body, write it to NVS, then reload animations.
 static void _handleAnimationsSave() {
   String body = _httpServer.arg("plain");
   if (body.length() == 0) {
@@ -805,22 +912,17 @@ static void _handleAnimationsSave() {
     return;
   }
 
-  // Quick JSON sanity check
   JsonDocument probe;
   if (deserializeJson(probe, body) != DeserializationError::Ok) {
     _httpServer.send(400, "text/plain", "Invalid JSON");
     return;
   }
 
-  File f = LittleFS.open(ANIMATIONS_FILE, "w");
-  if (!f) {
-    _httpServer.send(500, "text/plain", "Failed to write file");
-    return;
-  }
-  f.print(body);
-  f.close();
+  Preferences prefs;
+  prefs.begin(ANIM_NVS_NS, false);  // read-write
+  prefs.putString(ANIM_NVS_KEY, body);
+  prefs.end();
 
-  // Reload animations and rebuild decks immediately
   loadAnimations();
   buildDecks();
 
@@ -875,7 +977,7 @@ static void _handleTestPlay() {
   }
   _testAnimation.keyframes     = _testKeyframes;
   _testAnimation.keyframeCount = count;
-  _testAnimation.name          = "test";
+  strncpy(_testAnimation.name, "test", sizeof(_testAnimation.name));
   _testAnimation.zones         = 0;
   _testPaused              = false;
   _testRunning             = true;
@@ -974,7 +1076,7 @@ void initWebServer() {
   _httpServer.on("/settings",        _handleSettings);
   _httpServer.on("/mute",            _handleMute);
   _httpServer.on("/animations",      _handleAnimationsPage);
-  _httpServer.on("/animations.json", _handleAnimationsJson);
+  _httpServer.on("/animations/json", _handleAnimationsJson);
   _httpServer.on("/animations/save", _handleAnimationsSave);
   _httpServer.on("/test",            _handleTestPage);
   _httpServer.on("/testmode",  _handleTestMode);

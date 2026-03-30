@@ -2,7 +2,7 @@
 #define ANIMATIONS_H
 
 #include <ArduinoJson.h>
-#include <LittleFS.h>
+#include <Preferences.h>
 
 // ============================================================
 // animations.h — JSON-driven keyframe animation loader
@@ -45,7 +45,8 @@
 // ============================================================
 
 const int HOME_POSITION = 45;       // servo resting position (degrees)
-#define   ANIMATIONS_FILE "/animations.json"
+#define   ANIM_NVS_NS  "hat"         // Preferences namespace
+#define   ANIM_NVS_KEY "animations"  // key for the JSON string
 
 
 // ============================================================
@@ -108,17 +109,13 @@ static int _zoneBit(const char* name) {
 
 
 // ============================================================
-// FILESYSTEM INIT
+// STORAGE INIT
 // ============================================================
 
-// Mount LittleFS. Call once in setup() before buildDecks().
-// Returns true on success.
+// Nothing to mount — Preferences uses NVS which is always available.
+// Kept so main.ino call site doesn't need to change.
 bool initFileSystem() {
-  if (!LittleFS.begin(true)) {   // true = format on first use
-    Serial.println("[FS] LittleFS mount failed");
-    return false;
-  }
-  Serial.println("[FS] LittleFS mounted");
+  Serial.println("[FS] Using NVS (Preferences) for animation storage");
   return true;
 }
 
@@ -149,27 +146,24 @@ static void _installFallback() {
 // JSON LOADER
 // ============================================================
 
-// Load and parse /animations.json from LittleFS.
+// Load and parse animations JSON from NVS (Preferences).
 // Rebuilds the allAnimations[] array in RAM.
 // Returns true on success.
 bool loadAnimations() {
-  if (!LittleFS.exists(ANIMATIONS_FILE)) {
-    Serial.println("[ANIM] animations.json not found — using fallback");
+  Preferences prefs;
+  prefs.begin(ANIM_NVS_NS, true);  // read-only
+  bool hasKey = prefs.isKey(ANIM_NVS_KEY);
+  String jsonStr = hasKey ? prefs.getString(ANIM_NVS_KEY, "") : "";
+  prefs.end();
+
+  if (!hasKey || jsonStr.length() == 0) {
+    Serial.println("[ANIM] No animations in NVS — using fallback");
     _installFallback();
     return false;
   }
 
-  File f = LittleFS.open(ANIMATIONS_FILE, "r");
-  if (!f) {
-    Serial.println("[ANIM] Failed to open animations.json — using fallback");
-    _installFallback();
-    return false;
-  }
-
-  // Size the document generously — 8 KB covers a large animation library
   JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, f);
-  f.close();
+  DeserializationError err = deserializeJson(doc, jsonStr);
 
   if (err) {
     Serial.print("[ANIM] JSON parse error: ");
