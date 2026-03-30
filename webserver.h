@@ -6,8 +6,10 @@
 #include <WebSocketsServer.h>
 #include <ESPmDNS.h>
 #include <EEPROM.h>
+#include <LittleFS.h>
 #include "mmwave.h"
 #include "servo_control.h"
+#include "animations.h"
 
 // ============================================================
 // webserver.h — WiFi AP+STA, HTTP settings page, WebSocket console
@@ -144,7 +146,8 @@ button:hover{background:#2a2a2a;border-color:#666}
 </div>
 
 <button id="applyBtn" onclick="applySettings()">Apply Settings</button>
-<a href="/test" style="display:block;margin-top:12px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animation Test Tool</a>
+<a href="/test"       style="display:inline-block;margin-top:12px;margin-right:16px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animation Test Tool</a>
+<a href="/animations" style="display:inline-block;margin-top:12px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animations</a>
 
 <script>
 var ws, muted = false;
@@ -433,6 +436,116 @@ function copyCode(){
 
 
 // ============================================================
+// ANIMATIONS PAGE (stored in flash)
+// ============================================================
+
+static const char PAGE_ANIMATIONS[] PROGMEM = R"rawhtml(<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAT — Animations</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:680px}
+h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
+.card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
+textarea{width:100%;background:#000;border:1px solid #444;color:#0f0;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px;height:420px}
+button{background:#222;border:1px solid #444;color:#ddd;padding:6px 14px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
+button:hover{background:#2a2a2a;border-color:#666}
+button.danger{border-color:#633;color:#f66}
+button.danger:hover{background:#2a0000}
+.btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+#msg{font-size:11px;margin-top:8px;color:#555}
+#msg.ok{color:#0f0}
+#msg.err{color:#f66}
+.hint{color:#333;font-size:11px;margin-top:6px}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+a{color:#333;font-size:11px;text-decoration:none;font-family:monospace}
+a:hover{color:#888}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span style="color:#fff;font-size:12px;letter-spacing:1px">ANIMATIONS</span>
+  <a href="/">← settings</a>
+</div>
+
+<div class="card">
+<h2>animations.json</h2>
+<textarea id="editor" spellcheck="false"></textarea>
+<p class="hint">Edit JSON directly. Each animation needs a name, zones array (close/near/far/all), and keyframes as [position, travel_ms, hold_ms] rows.</p>
+<div class="btns">
+  <button onclick="saveAnimations()">Save &amp; Reload</button>
+  <button onclick="loadFromDevice()">Revert</button>
+  <span id="msg"></span>
+</div>
+</div>
+
+<div class="card">
+<h2>Zone reference</h2>
+<p class="hint" style="color:#555;line-height:1.8">
+  <b style="color:#777">close</b> — 0 to CLOSE_MAX cm<br>
+  <b style="color:#777">near</b> &nbsp;— CLOSE_MAX to NEAR_MAX cm<br>
+  <b style="color:#777">far</b> &nbsp;&nbsp;— NEAR_MAX to FAR_MAX cm<br>
+  <b style="color:#777">all</b> &nbsp;&nbsp;— shorthand for all three zones
+</p>
+</div>
+
+<script>
+function setMsg(txt, type) {
+  var el = document.getElementById('msg');
+  el.textContent = txt;
+  el.className = type || '';
+}
+
+function loadFromDevice() {
+  setMsg('Loading...', '');
+  fetch('/animations.json')
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function(txt) {
+      // Pretty-print if valid JSON
+      try { txt = JSON.stringify(JSON.parse(txt), null, 2); } catch(e) {}
+      document.getElementById('editor').value = txt;
+      setMsg('Loaded from device', 'ok');
+    })
+    .catch(function(e) { setMsg('Load failed: ' + e.message, 'err'); });
+}
+
+function saveAnimations() {
+  var txt = document.getElementById('editor').value;
+  // Validate JSON before sending
+  try { JSON.parse(txt); } catch(e) {
+    setMsg('Invalid JSON: ' + e.message, 'err');
+    return;
+  }
+  setMsg('Saving...', '');
+  fetch('/animations/save', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: txt
+  })
+  .then(function(r) {
+    if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
+    return r.text();
+  })
+  .then(function(msg) { setMsg(msg, 'ok'); })
+  .catch(function(e)  { setMsg('Save failed: ' + e.message, 'err'); });
+}
+
+// Load current JSON on page open
+loadFromDevice();
+</script>
+</body>
+</html>
+)rawhtml";
+
+
+// ============================================================
 // STARTUP LOG
 // ============================================================
 // Messages logged before any WebSocket client connects are buffered
@@ -665,6 +778,57 @@ static void _handleMute() {
   _httpServer.send(200, "text/plain", "OK");
 }
 
+static void _handleAnimationsPage() {
+  _httpServer.send(200, "text/html", FPSTR(PAGE_ANIMATIONS));
+}
+
+// Serve the raw JSON file directly so the editor can fetch it.
+static void _handleAnimationsJson() {
+  if (!LittleFS.exists(ANIMATIONS_FILE)) {
+    _httpServer.send(404, "text/plain", "animations.json not found");
+    return;
+  }
+  File f = LittleFS.open(ANIMATIONS_FILE, "r");
+  if (!f) {
+    _httpServer.send(500, "text/plain", "Failed to open file");
+    return;
+  }
+  _httpServer.streamFile(f, "application/json");
+  f.close();
+}
+
+// Receive a new JSON body, write it to LittleFS, then reload animations.
+static void _handleAnimationsSave() {
+  String body = _httpServer.arg("plain");
+  if (body.length() == 0) {
+    _httpServer.send(400, "text/plain", "Empty body");
+    return;
+  }
+
+  // Quick JSON sanity check
+  JsonDocument probe;
+  if (deserializeJson(probe, body) != DeserializationError::Ok) {
+    _httpServer.send(400, "text/plain", "Invalid JSON");
+    return;
+  }
+
+  File f = LittleFS.open(ANIMATIONS_FILE, "w");
+  if (!f) {
+    _httpServer.send(500, "text/plain", "Failed to write file");
+    return;
+  }
+  f.print(body);
+  f.close();
+
+  // Reload animations and rebuild decks immediately
+  loadAnimations();
+  buildDecks();
+
+  String resp = "Saved — " + String(animationCount) + " animations loaded";
+  wsBroadcast("[ANIM] " + resp);
+  _httpServer.send(200, "text/plain", resp);
+}
+
 static void _handleTestPage() {
   _httpServer.send(200, "text/html", FPSTR(PAGE_TEST));
 }
@@ -806,10 +970,13 @@ void initWebServer() {
   }
 
   // HTTP routes
-  _httpServer.on("/",          _handleRoot);
-  _httpServer.on("/settings",  _handleSettings);
-  _httpServer.on("/mute",      _handleMute);
-  _httpServer.on("/test",      _handleTestPage);
+  _httpServer.on("/",                _handleRoot);
+  _httpServer.on("/settings",        _handleSettings);
+  _httpServer.on("/mute",            _handleMute);
+  _httpServer.on("/animations",      _handleAnimationsPage);
+  _httpServer.on("/animations.json", _handleAnimationsJson);
+  _httpServer.on("/animations/save", _handleAnimationsSave);
+  _httpServer.on("/test",            _handleTestPage);
   _httpServer.on("/testmode",  _handleTestMode);
   _httpServer.on("/testplay",  _handleTestPlay);
   _httpServer.on("/testpause", _handleTestPause);

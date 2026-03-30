@@ -145,6 +145,8 @@ void setup() {
 
   randomSeed(analogRead(A0));
   initServo();
+  initFileSystem();
+  loadAnimations();
   buildDecks();
   initWebServer();            // starts WiFi — prints IP to Serial Monitor once
 
