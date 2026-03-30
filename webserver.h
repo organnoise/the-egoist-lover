@@ -39,14 +39,14 @@
 
 
 // ============================================================
-// WIFI CREDENTIALS — edit these
+// WIFI CREDENTIALS
 // ============================================================
 
-#define AP_SSID           "HistoryAppearsTwice"  // access point name (always on)
-#define AP_PASSWORD       ""                      // "" = open AP, or set a password
+#define AP_SSID     "HistoryAppearsTwice"  // access point name (always on)
+#define AP_PASSWORD ""                     // "" = open AP
 
-#define WIFI_STA_SSID     "Thirdfloor"          // home network SSID
-#define WIFI_STA_PASSWORD "$Tcjas631A"          // home network password
+// Station networks are managed via the browser settings page
+// and stored in NVS — no hardcoded credentials needed.
 
 
 // ============================================================
@@ -146,6 +146,17 @@ button:hover{background:#2a2a2a;border-color:#666}
 </div>
 
 <button id="applyBtn" onclick="applySettings()">Apply Settings</button>
+
+<div class="card" style="margin-top:12px">
+<h2>WiFi Networks</h2>
+<div id="wifiList"><span style="color:#333;font-size:11px">loading...</span></div>
+<div class="row" style="margin-top:10px">
+  <input type="text"     id="wSSID" placeholder="Network name" style="flex:1">
+  <input type="password" id="wPass" placeholder="Password (blank if open)" style="flex:1;margin-left:6px">
+</div>
+<div class="btns"><button onclick="addWifi()">+ Add Network</button></div>
+<p class="hint" style="margin-top:8px">Arduino tries each network in order at boot. Takes effect on reboot.</p>
+</div>
 <a href="/test"       style="display:inline-block;margin-top:12px;margin-right:16px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animation Test Tool</a>
 <a href="/animations" style="display:inline-block;margin-top:12px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animations</a>
 
@@ -172,6 +183,7 @@ function setStatus(msg, col) {
   el.textContent = msg; el.style.color = col;
 }
 connect();
+loadWifiList();
 
 function updateDashboard(d) {
   var st = document.getElementById('dState');
@@ -193,6 +205,38 @@ function toggleMute() {
   b.textContent = muted ? 'Unmute Servo' : 'Mute Servo';
   b.className   = muted ? 'muted' : '';
   fetch('/mute?v=' + (muted ? '1' : '0'));
+}
+
+function loadWifiList() {
+  fetch('/wifi/list')
+    .then(function(r) { return r.json(); })
+    .then(function(list) {
+      var el = document.getElementById('wifiList');
+      if (!list.length) { el.innerHTML = '<span style="color:#333;font-size:11px">No networks saved — device will run AP only.</span>'; return; }
+      el.innerHTML = list.map(function(s) {
+        return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #222">' +
+          '<span style="color:#eee">' + s + '</span>' +
+          '<button onclick="deleteWifi(\'' + s.replace(/'/g,"\\'") + '\')" style="padding:2px 8px;font-size:11px;border-color:#633;color:#f66">remove</button>' +
+          '</div>';
+      }).join('');
+    })
+    .catch(function() { document.getElementById('wifiList').innerHTML = '<span style="color:#f66;font-size:11px">Load failed</span>'; });
+}
+
+function addWifi() {
+  var ssid = document.getElementById('wSSID').value.trim();
+  if (!ssid) return;
+  var pass = document.getElementById('wPass').value;
+  fetch('/wifi/add?ssid=' + encodeURIComponent(ssid) + '&pass=' + encodeURIComponent(pass))
+    .then(function() {
+      document.getElementById('wSSID').value = '';
+      document.getElementById('wPass').value = '';
+      loadWifiList();
+    });
+}
+
+function deleteWifi(ssid) {
+  fetch('/wifi/delete?ssid=' + encodeURIComponent(ssid)).then(loadWifiList);
 }
 
 function applySettings() {
@@ -885,6 +929,82 @@ static void _handleMute() {
   _httpServer.send(200, "text/plain", "OK");
 }
 
+// ---- WiFi network list helpers ----
+
+#define WIFI_NVS_KEY "wifi_nets"
+
+static String _loadWifiJson() {
+  Preferences p; p.begin("hat", true);
+  String s = p.getString(WIFI_NVS_KEY, "[]"); p.end();
+  return s;
+}
+
+static void _saveWifiJson(const String& json) {
+  Preferences p; p.begin("hat", false);
+  p.putString(WIFI_NVS_KEY, json); p.end();
+}
+
+static void _handleWifiList() {
+  JsonDocument doc;
+  deserializeJson(doc, _loadWifiJson());
+  String resp = "[";
+  bool first = true;
+  for (JsonObject net : doc.as<JsonArray>()) {
+    if (!first) resp += ",";
+    resp += "\"" + String(net["s"].as<const char*>()) + "\"";
+    first = false;
+  }
+  resp += "]";
+  _httpServer.send(200, "application/json", resp);
+}
+
+static void _handleWifiAdd() {
+  String ssid = _httpServer.arg("ssid");
+  String pass = _httpServer.arg("pass");
+  if (!ssid.length()) { _httpServer.send(400, "text/plain", "No SSID"); return; }
+
+  JsonDocument doc;
+  deserializeJson(doc, _loadWifiJson());
+  JsonArray arr = doc.as<JsonArray>();
+
+  // Update existing entry or append
+  bool found = false;
+  for (JsonObject net : arr) {
+    if (String(net["s"].as<const char*>()) == ssid) {
+      net["p"] = pass; found = true; break;
+    }
+  }
+  if (!found) {
+    JsonObject n = arr.add<JsonObject>();
+    n["s"] = ssid; n["p"] = pass;
+  }
+
+  String out; serializeJson(doc, out);
+  _saveWifiJson(out);
+  wsBroadcast("[WIFI] Saved network: " + ssid);
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleWifiDelete() {
+  String ssid = _httpServer.arg("ssid");
+  if (!ssid.length()) { _httpServer.send(400, "text/plain", "No SSID"); return; }
+
+  JsonDocument src;
+  deserializeJson(src, _loadWifiJson());
+  JsonDocument dst;
+  JsonArray newArr = dst.to<JsonArray>();
+  for (JsonObject net : src.as<JsonArray>()) {
+    if (String(net["s"].as<const char*>()) != ssid) {
+      JsonObject c = newArr.add<JsonObject>();
+      c["s"] = net["s"]; c["p"] = net["p"];
+    }
+  }
+  String out; serializeJson(dst, out);
+  _saveWifiJson(out);
+  wsBroadcast("[WIFI] Removed network: " + ssid);
+  _httpServer.send(200, "text/plain", "OK");
+}
+
 static void _handleAnimationsPage() {
   _httpServer.send(200, "text/html", FPSTR(PAGE_ANIMATIONS));
 }
@@ -1048,34 +1168,51 @@ void initWebServer() {
   Serial.print("  —  http://");
   Serial.println(WiFi.softAPIP());
 
-  // Station — try to join home WiFi (skip if credentials are still placeholder)
-  if (strlen(WIFI_STA_SSID) > 0 && strcmp(WIFI_STA_SSID, "YourHomeWiFi") != 0) {
-    WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASSWORD);
-    Serial.print("[WIFI] Connecting to ");
-    Serial.print(WIFI_STA_SSID);
-    int tries = 0;
-    while (WiFi.status() != WL_CONNECTED && tries < 20) {
-      delay(500);
-      Serial.print(".");
-      tries++;
-    }
-    Serial.println();
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.print("[WIFI] STA connected  —  http://");
-      Serial.println(WiFi.localIP());
-      if (MDNS.begin("historyappearstwise")) {
-        Serial.println("[WIFI] mDNS started  —  http://historyappearstwise.local");
+  // Station — try each saved network in order, stop at first success
+  {
+    JsonDocument wdoc;
+    deserializeJson(wdoc, _loadWifiJson());
+    JsonArray nets = wdoc.as<JsonArray>();
+    bool connected = false;
+
+    for (JsonObject net : nets) {
+      const char* ssid = net["s"] | "";
+      const char* pass = net["p"] | "";
+      if (!strlen(ssid)) continue;
+
+      Serial.print("[WIFI] Trying: "); Serial.println(ssid);
+      WiFi.begin(ssid, pass);
+      int tries = 0;
+      while (WiFi.status() != WL_CONNECTED && tries < 16) {
+        delay(500); Serial.print("."); tries++;
       }
-    } else {
-      Serial.println("[WIFI] Home WiFi not reachable — AP only");
+      Serial.println();
+
+      if (WiFi.status() == WL_CONNECTED) {
+        Serial.print("[WIFI] STA connected  —  http://");
+        Serial.println(WiFi.localIP());
+        if (MDNS.begin("historyappearstwise")) {
+          Serial.println("[WIFI] mDNS started  —  http://historyappearstwise.local");
+        }
+        connected = true;
+        break;
+      }
+      Serial.println("[WIFI] Not found, trying next...");
+      WiFi.disconnect();
+      delay(100);
     }
+
+    if (!connected) Serial.println("[WIFI] No saved networks found — AP only");
   }
 
   // HTTP routes
   _httpServer.on("/",                _handleRoot);
   _httpServer.on("/settings",        _handleSettings);
   _httpServer.on("/mute",            _handleMute);
-  _httpServer.on("/animations",      _handleAnimationsPage);
+  _httpServer.on("/wifi/list",        _handleWifiList);
+  _httpServer.on("/wifi/add",         _handleWifiAdd);
+  _httpServer.on("/wifi/delete",      _handleWifiDelete);
+  _httpServer.on("/animations",       _handleAnimationsPage);
   _httpServer.on("/animations/json", _handleAnimationsJson);
   _httpServer.on("/animations/save", _handleAnimationsSave);
   _httpServer.on("/test",            _handleTestPage);
