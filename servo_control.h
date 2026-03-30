@@ -156,5 +156,11 @@ const char* getActiveAnimationName() {
   return activeAnimation->name;
 }
 
+// Returns the index of the currently playing keyframe, or -1 if none.
+int getActiveKeyframe() {
+  if (activeAnimation == nullptr || animComplete) return -1;
+  return currentKeyframe;
+}
+
 
 #endif

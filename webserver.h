@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
+#include <ESPmDNS.h>
 #include <EEPROM.h>
 #include "mmwave.h"
 #include "servo_control.h"
@@ -435,6 +436,9 @@ void initWebServer() {
     if (WiFi.status() == WL_CONNECTED) {
       Serial.print("[WIFI] STA connected  —  http://");
       Serial.println(WiFi.localIP());
+      if (MDNS.begin("historyappearstwise")) {
+        Serial.println("[WIFI] mDNS started  —  http://historyappearstwise.local");
+      }
     } else {
       Serial.println("[WIFI] Home WiFi not reachable — AP only");
     }
