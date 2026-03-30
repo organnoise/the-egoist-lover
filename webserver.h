@@ -1168,6 +1168,16 @@ void initWebServer() {
   Serial.print("  —  http://");
   Serial.println(WiFi.softAPIP());
 
+  // Seed default network on first boot if list is empty
+  {
+    Preferences _chk; _chk.begin("hat", true);
+    bool hasNets = _chk.isKey(WIFI_NVS_KEY); _chk.end();
+    if (!hasNets) {
+      _saveWifiJson("[{\"s\":\"Thirdfloor\",\"p\":\"$Tcjas631A\"}]");
+      Serial.println("[WIFI] Seeded default network");
+    }
+  }
+
   // Station — try each saved network in order, stop at first success
   {
     JsonDocument wdoc;
