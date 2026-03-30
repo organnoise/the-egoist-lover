@@ -144,10 +144,11 @@ button:hover{background:#2a2a2a;border-color:#666}
 </div>
 
 <button id="applyBtn" onclick="applySettings()">Apply Settings</button>
+<a href="/test" style="display:block;margin-top:12px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animation Test Tool</a>
 
 <script>
 var ws, muted = false;
-var STATE_COL = {IDLE:'#444','ZONE CHECK':'#aa0',ANIMATING:'#0f0',COOLDOWN:'#08f',RETRIGGER:'#f80'};
+var STATE_COL = {IDLE:'#444','ZONE CHECK':'#aa0',ANIMATING:'#0f0',COOLDOWN:'#08f',RETRIGGER:'#f80','TEST MODE':'#a0f'};
 
 function connect() {
   ws = new WebSocket('ws://' + location.hostname + ':81/');
@@ -200,6 +201,230 @@ function applySettings() {
   q += '&SEN_MAX=' + document.getElementById('SEN_MAX').value;
   q += '&SEN_ABS=' + document.getElementById('SEN_ABS').value;
   fetch('/settings?' + q);
+}
+</script>
+</body>
+</html>
+)rawhtml";
+
+
+// ============================================================
+// TEST PAGE (stored in flash)
+// ============================================================
+
+static const char PAGE_TEST[] PROGMEM = R"rawhtml(<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAT — Animation Test</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:580px}
+h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
+.card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
+textarea{width:100%;background:#000;border:1px solid #444;color:#eee;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
+#kfInput{height:130px}
+#codeOut{height:110px;color:#0f0;margin-top:8px}
+.hint{color:#333;font-size:11px;margin-top:6px}
+button{background:#222;border:1px solid #444;color:#ddd;padding:6px 12px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
+button:hover{background:#2a2a2a;border-color:#666}
+button:disabled{opacity:.25;cursor:default;pointer-events:none}
+button.on{border-color:#0f0;color:#0f0}
+.btns{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.frame{padding:5px 8px;margin-bottom:3px;border-radius:2px;border:1px solid #1a1a1a;color:#444;font-size:12px;display:flex;gap:10px}
+.frame.active{background:#0a2a0a;border-color:#0f0;color:#eee}
+.frame.done{color:#222}
+.fn{width:24px;flex-shrink:0}
+.frame.active .fn{color:#0f0}
+#status{color:#555;font-size:11px;margin-top:8px}
+#wsStatus{color:#555;font-size:11px;margin-bottom:10px}
+input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px;width:180px}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+a{color:#333;font-size:11px;text-decoration:none;font-family:monospace}
+a:hover{color:#888}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span style="color:#fff;font-size:12px;letter-spacing:1px">ANIMATION TEST</span>
+  <a href="/">← settings</a>
+</div>
+<div id="wsStatus">connecting...</div>
+
+<div class="card">
+<h2>Test Mode</h2>
+<button id="testModeBtn" onclick="toggleTestMode()">Enter Test Mode</button>
+<p class="hint" style="margin-top:8px">Pauses the state machine. Servo responds only to this tool.</p>
+</div>
+
+<div class="card">
+<h2>Keyframes</h2>
+<textarea id="kfInput" placeholder="90, 0, 200&#10;60, 150, 300&#10;90, 150, 400"></textarea>
+<p class="hint">One per line &nbsp;—&nbsp; <span style="color:#555">position°,  travel_ms,  hold_ms</span> &nbsp;·&nbsp; travel=0 snaps instantly</p>
+<div class="btns"><button onclick="parseAndShow()">Parse</button></div>
+</div>
+
+<div class="card">
+<h2>Playback</h2>
+<div id="frameList"><p class="hint">Parse keyframes above to see them here.</p></div>
+<div class="btns">
+  <button onclick="play()">▶ Play</button>
+  <button onclick="pause()">⏸ Pause</button>
+  <button onclick="stop()">■ Stop</button>
+  <button id="loopBtn" onclick="toggleLoop()">⟳ Loop: Off</button>
+</div>
+<div class="btns">
+  <button id="bkBtn" onclick="step(-1)" disabled>◀ Step Back</button>
+  <button id="fwdBtn" onclick="step(1)"  disabled>Step Fwd ▶</button>
+  <span style="color:#333;font-size:11px;padding-top:8px">enable by pausing first</span>
+</div>
+<div id="status">—</div>
+</div>
+
+<div class="card">
+<h2>Export</h2>
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+  <span style="color:#555;font-size:11px">Name:</span>
+  <input type="text" id="animName" placeholder="kf_my_animation" oninput="updateCode()">
+  <button onclick="copyCode()">Copy</button>
+</div>
+<textarea id="codeOut" readonly></textarea>
+</div>
+
+<script>
+var ws, testMode=false, looping=false, paused=false;
+var parsedFrames=[], currentFrame=-1;
+
+function connect(){
+  ws=new WebSocket('ws://'+location.hostname+':81/');
+  ws.onopen=function(){setWs('connected','#0f0');};
+  ws.onclose=function(){setWs('disconnected','#f66');setTimeout(connect,2000);};
+  ws.onmessage=function(e){
+    try{var d=JSON.parse(e.data);if(d.t==='tf'){onFrameUpdate(d.f);return;}}catch(ex){}
+  };
+}
+function setWs(m,c){var el=document.getElementById('wsStatus');el.textContent=m;el.style.color=c;}
+connect();
+
+function toggleTestMode(){
+  testMode=!testMode;
+  fetch('/testmode?v='+(testMode?'1':'0'));
+  var b=document.getElementById('testModeBtn');
+  b.textContent=testMode?'Exit Test Mode':'Enter Test Mode';
+  b.className=testMode?'on':'';
+}
+
+function parseAndShow(){
+  parsedFrames=[];
+  document.getElementById('kfInput').value.split('\n').forEach(function(line){
+    line=line.trim();
+    if(!line||line.startsWith('//'))return;
+    var p=line.split(',');
+    if(p.length>=3)parsedFrames.push({pos:parseInt(p[0]),travel:parseInt(p[1]),hold:parseInt(p[2])});
+  });
+  renderFrameList(-1);
+  updateCode();
+}
+
+function renderFrameList(activeIdx){
+  var el=document.getElementById('frameList');
+  if(!parsedFrames.length){el.innerHTML='<p class="hint">No valid keyframes.</p>';return;}
+  var h='';
+  for(var i=0;i<parsedFrames.length;i++){
+    var f=parsedFrames[i],cls=i===activeIdx?'active':(activeIdx>=0&&i<activeIdx?'done':'');
+    h+='<div class="frame '+cls+'" id="fr'+i+'">';
+    h+='<span class="fn">#'+(i+1)+'</span>';
+    h+='<span>'+f.pos+'°</span>';
+    h+='<span>travel '+f.travel+'ms</span>';
+    h+='<span>hold '+f.hold+'ms</span>';
+    h+='</div>';
+  }
+  el.innerHTML=h;
+  if(activeIdx>=0){var r=document.getElementById('fr'+activeIdx);if(r)r.scrollIntoView({block:'nearest'});}
+}
+
+function onFrameUpdate(f){
+  currentFrame=f;
+  // Step buttons only usable when paused AND animation is mid-sequence
+  setStepping(paused && f!==-1);
+  if(f===-1){
+    document.getElementById('status').textContent=looping?'Looping...':'Complete';
+    if(!looping)renderFrameList(-1);
+  } else {
+    renderFrameList(f);
+    document.getElementById('status').textContent='Frame '+(f+1)+' / '+parsedFrames.length;
+  }
+}
+
+function setStepping(enabled){
+  document.getElementById('bkBtn').disabled=!enabled;
+  document.getElementById('fwdBtn').disabled=!enabled;
+}
+
+function play(){
+  if(!parsedFrames.length)parseAndShow();
+  if(!parsedFrames.length)return;
+  paused=false;
+  setStepping(false);
+  fetch('/testplay',{method:'POST',body:document.getElementById('kfInput').value});
+  document.getElementById('status').textContent='Playing...';
+}
+
+function pause(){
+  paused=!paused;
+  fetch('/testpause');
+  setStepping(paused);
+  document.getElementById('status').textContent=paused?'Paused':'Resuming...';
+}
+
+function stop(){
+  paused=false;
+  looping=false;
+  var b=document.getElementById('loopBtn');
+  b.textContent='⟳ Loop: Off';b.className='';
+  setStepping(false);
+  fetch('/teststop');
+  renderFrameList(-1);
+  document.getElementById('status').textContent='Stopped';
+}
+
+function toggleLoop(){
+  looping=!looping;
+  fetch('/testloop?v='+(looping?'1':'0'));
+  var b=document.getElementById('loopBtn');
+  b.textContent='⟳ Loop: '+(looping?'On':'Off');
+  b.className=looping?'on':'';
+}
+
+function step(d){fetch('/teststep?d='+d);}
+
+function padL(n,w){var s=String(n);while(s.length<w)s=' '+s;return s;}
+
+function updateCode(){
+  var name=document.getElementById('animName').value||'NAME_HERE';
+  if(!parsedFrames.length){document.getElementById('codeOut').value='';return;}
+  var c='static Keyframe '+name+'[] = {\n//  pos  travel  hold\n';
+  parsedFrames.forEach(function(f){
+    c+='  { '+padL(f.pos,3)+', '+padL(f.travel,4)+', '+padL(f.hold,5)+' },\n';
+  });
+  c+='};';
+  document.getElementById('codeOut').value=c;
+}
+
+function copyCode(){
+  if(!parsedFrames.length)return;
+  var name=document.getElementById('animName').value.trim()||'NAME_HERE';
+  var c='static Keyframe '+name+'[] = {\n//  pos  travel  hold\n';
+  parsedFrames.forEach(function(f){
+    c+='  { '+padL(f.pos,3)+', '+padL(f.travel,4)+', '+padL(f.hold,5)+' },\n';
+  });
+  c+='};';
+  document.getElementById('codeOut').value=c;
+  navigator.clipboard.writeText(c).catch(function(){
+    var ta=document.getElementById('codeOut');ta.select();document.execCommand('copy');
+  });
 }
 </script>
 </body>
@@ -299,8 +524,18 @@ static void _loadSettings() {
 // INTERNAL STATE
 // ============================================================
 
-static WebServer _httpServer(80);
-static WebSocketsServer _wsServer(81);
+static WebServer         _httpServer(80);
+static WebSocketsServer  _wsServer(81);
+
+// Test mode
+#define TEST_MAX_KEYFRAMES 32
+static Keyframe  _testKeyframes[TEST_MAX_KEYFRAMES];
+static Animation _testAnimation;
+static bool      _testModeActive     = false;
+static bool      _testPaused         = false;
+static bool      _testLooping        = false;
+static bool      _testRunning        = false;  // true only while play is active
+static int       _lastBroadcastFrame = -2;
 
 
 // ============================================================
@@ -341,6 +576,43 @@ void wsUpdateState(const char* stateName, const char* zone, const char* anim,
   j += countdownSec;
   j += "}";
   _wsServer.broadcastTXT(j);
+}
+
+
+// Returns true when the test tool has claimed the servo.
+// Call in main.ino loop() to skip the state machine while testing.
+bool isTestModeActive() { return _testModeActive; }
+
+// Broadcast a keyframe index to the test page's frame list.
+// frame = -1 signals playback complete / stopped.
+static void _wsTestFrameUpdate(int frame) {
+  String j = "{\"t\":\"tf\",\"f\":";
+  j += frame;
+  j += "}";
+  _wsServer.broadcastTXT(j);
+}
+
+// Advance test animation one tick; handle loop / completion signals.
+// Call from main.ino loop() when isTestModeActive().
+void tickTestMode() {
+  if (!_testModeActive || _testPaused) return;
+
+  tickAnimation();
+
+  int f = isAnimationComplete() ? -1 : getActiveKeyframe();
+  if (f != _lastBroadcastFrame) {
+    _lastBroadcastFrame = f;
+    _wsTestFrameUpdate(f);
+  }
+
+  if (isAnimationComplete()) {
+    if (_testLooping && _testRunning) {
+      startAnimation(&_testAnimation);
+      _lastBroadcastFrame = -2;
+    } else {
+      _testRunning = false;
+    }
+  }
 }
 
 
@@ -390,6 +662,95 @@ static void _handleMute() {
     setServoMuted(mute);
     wsBroadcast(mute ? "[CMD] Servo muted" : "[CMD] Servo unmuted");
   }
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleTestPage() {
+  _httpServer.send(200, "text/html", FPSTR(PAGE_TEST));
+}
+
+static int _parseTestKeyframes(const String& body) {
+  int count = 0;
+  int start = 0;
+  while (start < (int)body.length() && count < TEST_MAX_KEYFRAMES) {
+    int nl = body.indexOf('\n', start);
+    String line = (nl == -1) ? body.substring(start) : body.substring(start, nl);
+    line.trim();
+    start = (nl == -1) ? (int)body.length() : nl + 1;
+    if (!line.length() || line.startsWith("//")) continue;
+    int c1 = line.indexOf(',');
+    if (c1 == -1) continue;
+    int c2 = line.indexOf(',', c1 + 1);
+    if (c2 == -1) continue;
+    _testKeyframes[count].position = line.substring(0, c1).toInt();
+    _testKeyframes[count].travel   = line.substring(c1 + 1, c2).toInt();
+    _testKeyframes[count].duration = line.substring(c2 + 1).toInt();
+    count++;
+  }
+  return count;
+}
+
+static void _handleTestMode() {
+  if (_httpServer.hasArg("v")) {
+    _testModeActive = _httpServer.arg("v") == "1";
+    if (!_testModeActive) {
+      _testPaused = false;
+      stopAnimation();
+    }
+    wsBroadcast(_testModeActive ? "[TEST] Test mode ON" : "[TEST] Test mode OFF");
+  }
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleTestPlay() {
+  String body = _httpServer.arg("plain");
+  int count = _parseTestKeyframes(body);
+  if (count == 0) {
+    _httpServer.send(400, "text/plain", "No valid keyframes");
+    return;
+  }
+  _testAnimation.keyframes     = _testKeyframes;
+  _testAnimation.keyframeCount = count;
+  _testAnimation.name          = "test";
+  _testAnimation.zones         = 0;
+  _testPaused              = false;
+  _testRunning             = true;
+  _lastBroadcastFrame      = -2;
+  startAnimation(&_testAnimation);
+  _httpServer.send(200, "text/plain", "OK");
+  wsBroadcast("[TEST] Playing " + String(count) + " keyframe(s)");
+}
+
+static void _handleTestPause() {
+  _testPaused = !_testPaused;
+  wsBroadcast(_testPaused ? "[TEST] Paused" : "[TEST] Resumed");
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleTestStop() {
+  _testPaused  = false;
+  _testRunning = false;
+  _lastBroadcastFrame = -2;
+  stopAnimation();
+  _wsTestFrameUpdate(-1);
+  wsBroadcast("[TEST] Stopped");
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleTestLoop() {
+  if (_httpServer.hasArg("v")) _testLooping = _httpServer.arg("v") == "1";
+  _httpServer.send(200, "text/plain", "OK");
+}
+
+static void _handleTestStep() {
+  if (!_testPaused) { _httpServer.send(200, "text/plain", "OK"); return; }
+  int d = 0;
+  if (_httpServer.hasArg("d")) d = _httpServer.arg("d").toInt();
+  int next = getActiveKeyframe() + d;
+  stepToKeyframe(next);
+  int f = getActiveKeyframe();
+  _lastBroadcastFrame = f;
+  _wsTestFrameUpdate(f);
   _httpServer.send(200, "text/plain", "OK");
 }
 
@@ -445,9 +806,16 @@ void initWebServer() {
   }
 
   // HTTP routes
-  _httpServer.on("/",         _handleRoot);
-  _httpServer.on("/settings", _handleSettings);
-  _httpServer.on("/mute",     _handleMute);
+  _httpServer.on("/",          _handleRoot);
+  _httpServer.on("/settings",  _handleSettings);
+  _httpServer.on("/mute",      _handleMute);
+  _httpServer.on("/test",      _handleTestPage);
+  _httpServer.on("/testmode",  _handleTestMode);
+  _httpServer.on("/testplay",  _handleTestPlay);
+  _httpServer.on("/testpause", _handleTestPause);
+  _httpServer.on("/teststop",  _handleTestStop);
+  _httpServer.on("/testloop",  _handleTestLoop);
+  _httpServer.on("/teststep",  _handleTestStep);
   _httpServer.begin();
   Serial.println("[WIFI] HTTP server on port 80");
 

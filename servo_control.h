@@ -1,7 +1,7 @@
 #ifndef SERVO_CONTROL_H
 #define SERVO_CONTROL_H
 
-#include <ESP32Servo.h>
+#include <Servo.h>
 #include "animations.h"
 
 // ============================================================
@@ -160,6 +160,26 @@ const char* getActiveAnimationName() {
 int getActiveKeyframe() {
   if (activeAnimation == nullptr || animComplete) return -1;
   return currentKeyframe;
+}
+
+// Immediately stops any playing animation and clears the active animation.
+void stopAnimation() {
+  animComplete    = true;
+  activeAnimation = nullptr;
+}
+
+// Snaps the servo instantly to the given keyframe's position.
+// Used by the animation test tool step buttons while paused.
+void stepToKeyframe(int idx) {
+  if (activeAnimation == nullptr) return;
+  if (idx < 0) idx = 0;
+  if (idx >= activeAnimation->keyframeCount) idx = activeAnimation->keyframeCount - 1;
+  currentKeyframe = idx;
+  animComplete    = false;
+  isTravelling    = false;
+  travelStartPos  = servoPos;
+  phaseStart      = millis();
+  writePos(activeAnimation->keyframes[idx].position);
 }
 
 

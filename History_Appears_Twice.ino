@@ -2,8 +2,8 @@
 // main.ino — Servo Animation Presence System
 // Arduino Nano ESP32 (NORA-W106 / ESP32-S3)
 // ============================================================
-// mmWave sensor on Serial1 — the physical RX/TX pins on the
-// Nano header. Serial (USB CDC) is used only during setup()
+// mmWave sensor on Serial1 — RX=D2, TX=D3 on the Nano header.
+// Serial (USB CDC) is used only during setup()
 // to print the WiFi IP address. All runtime logging goes to
 // the WebSocket console (webserver.h).
 
@@ -141,7 +141,7 @@ const char* zoneName(int zone) {
 
 void setup() {
   Serial.begin(115200);        // used by initWebServer() to print IP, then goes quiet
-  Serial1.begin(115200);       // mmWave sensor on hardware UART
+  Serial1.begin(115200, SERIAL_8N1, D2, D3);  // mmWave sensor — RX=D2, TX=D3
 
   randomSeed(analogRead(A0));
   initServo();
@@ -189,6 +189,17 @@ void loop() {
     }
     wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
                   mmwave.presenceDetected, mmwave.detectedDistance, cd);
+  }
+
+  // Test mode — let the animation test tool drive the servo
+  if (isTestModeActive()) {
+    static unsigned long _lastTsu = 0;
+    if (millis() - _lastTsu >= 500) {
+      _lastTsu = millis();
+      wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
+    }
+    tickTestMode();
+    return;
   }
 
   if (currentState != STATE_ANIMATING) {
