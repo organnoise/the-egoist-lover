@@ -36,8 +36,9 @@
 // CONFIGURATION
 // ============================================================
 
-const int SERVO_PIN     = 0;   // change to match your wiring
-const int HOME_POSITION = 90;  // degrees — servo position on startup
+const int SERVO_PIN    = 5;     // D1 (GPIO5) on NodeMCU 1.0
+const int SERVO_MIN_US = 544;   // microseconds at 0 degrees — tune to your servo
+const int SERVO_MAX_US = 2400;  // microseconds at 180 degrees — tune to your servo
 
 
 // ============================================================
@@ -50,8 +51,23 @@ static int            currentKeyframe   = 0;
 static bool           animComplete      = true;
 
 static bool           isTravelling      = false;
-static int            travelStartPos    = 90;
+static int            travelStartPos    = HOME_POSITION;
 static unsigned long  phaseStart        = 0;
+static int            servoPos          = HOME_POSITION;  // tracks last written position
+static bool           servoMuted        = false;
+
+static int toMicros(int degrees) {
+  return map(degrees, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
+}
+
+static void writePos(int degrees) {
+  servoPos = degrees;
+  if (!servoMuted) servo.writeMicroseconds(toMicros(degrees));
+}
+
+void setServoMuted(bool muted) {
+  servoMuted = muted;
+}
 
 
 // ============================================================
@@ -61,7 +77,7 @@ static unsigned long  phaseStart        = 0;
 // Attach the servo and snap to home position. Call once in setup().
 void initServo() {
   servo.attach(SERVO_PIN);
-  servo.write(HOME_POSITION);
+  writePos(HOME_POSITION);
 }
 
 // Begin playing an animation. Travels from the servo's current position
@@ -72,14 +88,14 @@ void startAnimation(Animation* anim) {
   activeAnimation = anim;
   currentKeyframe = 0;
   animComplete    = false;
-  travelStartPos  = servo.read();
+  travelStartPos  = servoPos;
   phaseStart      = millis();
 
   Keyframe& first = anim->keyframes[0];
   if (first.travel > 0) {
     isTravelling = true;
   } else {
-    servo.write(first.position);
+    writePos(first.position);
     isTravelling = false;
   }
 }
@@ -94,14 +110,15 @@ void tickAnimation() {
   if (isTravelling) {
     if (elapsed >= (unsigned long)kf.travel) {
       // Travel complete — lock to exact position and begin hold
-      servo.write(kf.position);
+      writePos(kf.position);
       isTravelling = false;
       phaseStart   = millis();
     } else {
-      // Interpolate linearly between travelStartPos and target
-      float t   = elapsed / (float)kf.travel;
-      int   pos = travelStartPos + (int)(t * (kf.position - travelStartPos));
-      servo.write(pos);
+      // Smoothstep ease in-out between travelStartPos and target
+      float t = elapsed / (float)kf.travel;
+      t = t * t * (3.0f - 2.0f * t);
+      int pos = travelStartPos + (int)(t * (kf.position - travelStartPos));
+      writePos(pos);
     }
 
   } else {
@@ -121,7 +138,7 @@ void tickAnimation() {
       if (next.travel > 0) {
         isTravelling = true;
       } else {
-        servo.write(next.position);
+        writePos(next.position);
         isTravelling = false;
       }
     }
@@ -131,6 +148,12 @@ void tickAnimation() {
 // Returns true once the last keyframe's hold duration has elapsed.
 bool isAnimationComplete() {
   return animComplete;
+}
+
+// Returns the name of the currently playing animation, or "-" if none.
+const char* getActiveAnimationName() {
+  if (activeAnimation == nullptr || animComplete) return "-";
+  return activeAnimation->name;
 }
 
 

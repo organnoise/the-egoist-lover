@@ -1,29 +1,46 @@
 // ============================================================
 // main.ino — Servo Animation Presence System
-// Teensy 4.0
+// NodeMCU 1.0 (ESP8266)
 // ============================================================
+// NOTE: ESP8266 hardware UART (Serial) shares pins with the USB
+// chip, so the mmWave sensor uses SoftwareSerial (D5=RX, D6=TX).
+// At 115200 baud this can be unreliable — if readings look
+// corrupted, switch to Arduino Nano ESP32 which has multiple
+// hardware UARTs (Serial2 for sensor, Serial for USB).
+//
+// Serial is used only during setup() to print the WiFi IP address.
+// All runtime logging goes to the WebSocket console (webserver.h).
 
+#include <SoftwareSerial.h>
 #include "mmwave.h"
 #include "animations.h"
 #include "servo_control.h"
+#include "webserver.h"
+
+// mmWave sensor on SoftwareSerial — RX=D5 (GPIO14), TX=D6 (GPIO12)
+SoftwareSerial sensorSerial(D5, D6);
+MmWave mmwave(sensorSerial);
 
 // ============================================================
 // TUNING — adjust these for each space
 // ============================================================
 
 // Zone boundaries in cm
-const int ZONE_CLOSE_MAX = 80;    // 0  – 80cm  = close
-const int ZONE_NEAR_MAX  = 125;   // 80 – 125cm = near
-const int ZONE_FAR_MAX   = 200;   // 125 – 200cm = far
-                                  // beyond FAR_MAX = out of range, no trigger
+int ZONE_CLOSE_MAX = 80;    // 0  – 80cm  = close
+int ZONE_NEAR_MAX  = 125;   // 80 – 125cm = near
+int ZONE_FAR_MAX   = 180;   // 125 – 200cm = far
+                             // beyond FAR_MAX = out of range, no trigger
 
 // Cooldown after animation completes (ms)
-const int COOLDOWN_CLOSE_MS  = 3000;
-const int COOLDOWN_NEAR_MS   = 4000;
-const int COOLDOWN_FAR_MS    = 5000;
+int COOLDOWN_CLOSE_MS  = 3000;
+int COOLDOWN_NEAR_MS   = 4000;
+int COOLDOWN_FAR_MS    = 5000;
 
 // How long to wait before re-triggering if person is still present (ms)
-const int RETRIGGER_DELAY_MS = 3000;
+int RETRIGGER_DELAY_MS = 3000;
+
+// How long to wait for a valid distance reading before playing the home animation (ms)
+int ZONE_CHECK_TIMEOUT_MS = 4000;
 
 // ============================================================
 // DEBUG
@@ -49,8 +66,9 @@ SystemState currentState = STATE_IDLE;
 int activeZone = -1;
 
 // Timers
-unsigned long cooldownStart  = 0;
-unsigned long retriggerStart = 0;
+unsigned long cooldownStart    = 0;
+unsigned long retriggerStart   = 0;
+unsigned long zoneCheckStart   = 0;
 
 // Countdown printing — tracks last printed second to avoid reprinting
 int lastPrintedSecond = -1;
@@ -58,41 +76,43 @@ int lastPrintedSecond = -1;
 // One-shot flag for the "waiting for valid distance" message
 bool waitingMessagePrinted = false;
 
+// Set when the home animation plays — causes cooldown to go straight to idle
+// regardless of presence, preventing the retrigger loop
+bool ranHomeAnimation = false;
+
 // ============================================================
 // HELPERS
 // ============================================================
 
 void debugPrint(const char* msg) {
-  if (DEBUG) Serial.println(msg);
+  if (DEBUG) wsBroadcast(msg);
 }
 
 void debugPrint(const char* msg, const char* value) {
   if (DEBUG) {
-    Serial.print(msg);
-    Serial.println(value);
+    String s = String(msg) + String(value);
+    wsBroadcast(s);
   }
 }
 
-// Prints a countdown to Serial once per second.
-// label     = what to show before the countdown e.g. "[COOLDOWN]"
-// startMs   = when the timer started (millis())
+// Broadcasts a countdown tick once per second.
+// label      = prefix e.g. "[COOLDOWN]"
+// startMs    = when the timer started (millis())
 // durationMs = total duration of the timer
 void printCountdown(const char* label, unsigned long startMs, int durationMs) {
   if (!DEBUG) return;
-  int elapsed      = (int)(millis() - startMs);
-  int remaining    = (durationMs - elapsed) / 1000;  // seconds remaining
+  int elapsed   = (int)(millis() - startMs);
+  int remaining = (durationMs - elapsed) / 1000;
   if (remaining < 0) remaining = 0;
   if (remaining != lastPrintedSecond) {
-    if (lastPrintedSecond == -1) {
-      Serial.print(label);
-      Serial.print(" ");
-    }
     lastPrintedSecond = remaining;
-    Serial.print(remaining);
-    Serial.print("s");
-    if (remaining == 0) Serial.println();
-    else Serial.print(" ");
+    String s = String(label) + " " + String(remaining) + "s";
+    wsBroadcast(s);
   }
+}
+
+bool isValidPresence() {
+  return mmwave.presenceDetected && mmwave.detectedDistance > 0 && mmwave.detectedDistance <= ZONE_FAR_MAX;
 }
 
 int getZone(int distanceCm) {
@@ -126,22 +146,23 @@ const char* zoneName(int zone) {
 // ============================================================
 
 void setup() {
-  Serial.begin(115200);
-  Serial2.begin(115200);
-  while (!Serial) delay(100);
-
-  sendHexData("FDFCFBFA0800120000006400000004030201");
-  writeParam("min gate",      0);
-  writeParam("max gate",      4);
-  writeParam("absence delay", 3);
+  Serial.begin(115200);       // used by initWebServer() to print IP, then goes quiet
+  sensorSerial.begin(115200);
 
   randomSeed(analogRead(A0));
   initServo();
   buildDecks();
+  initWebServer();            // starts WiFi — prints IP to Serial Monitor once
 
+  mmwave.sendHexData("FDFCFBFA0800120000006400000004030201");
+  mmwave.writeParam("min gate",      0);
+  mmwave.writeParam("max gate",      3);
+  mmwave.writeParam("absence delay", 3);
+
+  debugPrint("[SETUP] Home animation: ", animHome ? animHome->name : "NULL — not found!");
   debugPrint("--- Calibrating sensor, please wait ---");
   delay(3000);
-  debugPrint("--- System Ready --- Scanning for presence ---");
+  debugPrint("--- System Ready ---");
 }
 
 // ============================================================
@@ -150,35 +171,71 @@ void setup() {
 
 void loop() {
 
+  webServerTick();
+
+  // Update the status dashboard twice per second
+  static unsigned long _lastStateUpdate = 0;
+  if (millis() - _lastStateUpdate >= 500) {
+    _lastStateUpdate = millis();
+    int cd = -1;
+    const char* stStr;
+    switch (currentState) {
+      case STATE_IDLE:       stStr = "IDLE";       break;
+      case STATE_ZONE_CHECK: stStr = "ZONE CHECK"; break;
+      case STATE_ANIMATING:  stStr = "ANIMATING";  break;
+      case STATE_COOLDOWN:
+        stStr = "COOLDOWN";
+        cd = max(0, (cooldownForZone(activeZone) - (int)(millis() - cooldownStart)) / 1000);
+        break;
+      case STATE_RETRIGGER:
+        stStr = "RETRIGGER";
+        cd = max(0, (RETRIGGER_DELAY_MS - (int)(millis() - retriggerStart)) / 1000);
+        break;
+      default: stStr = "IDLE";
+    }
+    wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
+                  mmwave.presenceDetected, mmwave.detectedDistance, cd);
+  }
+
   if (currentState != STATE_ANIMATING) {
-    readSerialData();
+    mmwave.readSerialData();
   }
 
   switch (currentState) {
 
     // ---------------------------------------------------------
     case STATE_IDLE:
-      if (presenceDetected) {
+      if (ranHomeAnimation ? isValidPresence() : mmwave.presenceDetected) {
         debugPrint("[STATE] Presence detected — moving to zone check");
         waitingMessagePrinted = false;
+        zoneCheckStart = millis();
         currentState = STATE_ZONE_CHECK;
       }
       break;
 
     // ---------------------------------------------------------
     case STATE_ZONE_CHECK: {
-      int zone = getZone(detectedDistance);
+      int zone = getZone(mmwave.detectedDistance);
 
       if (zone == -1) {
         if (!waitingMessagePrinted) {
           debugPrint("[STATE] Zone check — waiting for valid distance reading");
           waitingMessagePrinted = true;
         }
+        if (millis() - zoneCheckStart >= (unsigned long)ZONE_CHECK_TIMEOUT_MS) {
+          debugPrint("[ANIMATION] Zone check timed out — playing home animation");
+          activeZone        = -1;
+          ranHomeAnimation  = true;
+          startAnimation(animHome);
+          lastPrintedSecond = -1;
+          currentState      = STATE_ANIMATING;
+        }
         break;
       }
 
       debugPrint("[STATE] Zone identified: ", zoneName(zone));
-      activeZone = zone;
+      activeZone       = zone;
+      ranHomeAnimation = false;
 
       Animation* anim = nextAnimationForZone(zone);
       startAnimation(anim);
@@ -208,15 +265,15 @@ void loop() {
 
       unsigned long elapsed = millis() - cooldownStart;
       if (elapsed >= (unsigned long)cooldownForZone(activeZone)) {
-        readSerialData();
+        mmwave.readSerialData();
 
-        if (presenceDetected) {
+        if (isValidPresence() && !ranHomeAnimation) {
           debugPrint("[STATE] Cooldown complete — person still present, starting retrigger wait");
           retriggerStart    = millis();
           lastPrintedSecond = -1;
           currentState      = STATE_RETRIGGER;
         } else {
-          debugPrint("[STATE] Cooldown complete — no presence, returning to idle");
+          debugPrint("[STATE] Cooldown complete — returning to idle");
           currentState = STATE_IDLE;
         }
       }
@@ -226,9 +283,9 @@ void loop() {
     // ---------------------------------------------------------
     case STATE_RETRIGGER: {
       printCountdown("[RETRIGGER]", retriggerStart, RETRIGGER_DELAY_MS);
-      readSerialData();
+      mmwave.readSerialData();
 
-      if (!presenceDetected) {
+      if (!isValidPresence()) {
         debugPrint("[STATE] Person left during retrigger wait — returning to idle");
         currentState = STATE_IDLE;
         break;
@@ -239,6 +296,7 @@ void loop() {
         debugPrint("[STATE] Retrigger delay complete — checking zone again");
         waitingMessagePrinted = false;
         lastPrintedSecond     = -1;
+        zoneCheckStart        = millis();
         currentState          = STATE_ZONE_CHECK;
       }
       break;

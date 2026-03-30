@@ -26,6 +26,13 @@
 
 
 // ============================================================
+// CONFIGURATION
+// ============================================================
+
+const int HOME_POSITION = 45;  // degrees — servo resting position
+
+
+// ============================================================
 // ZONE BITMASK FLAGS
 // ============================================================
 
@@ -108,14 +115,20 @@ static Keyframe kf_long_look[] = {
   {  90,  3000,   1000 },
 };
 
+static Keyframe kf_home[] = {
+//  pos           travel  hold
+  { HOME_POSITION, 2000,    0 },
+};
+
 static Animation allAnimations[] = {
-  //  name          keyframes       count                       zones
-  { "nod",      kf_nod,      ARRAY_SIZE(kf_nod),      ZONE_NEAR | ZONE_FAR},
-  { "shy",      kf_shy,      ARRAY_SIZE(kf_shy),      ZONE_ALL},
-  { "lean_in",  kf_lean_in,  ARRAY_SIZE(kf_lean_in),  ZONE_CLOSE},
-  { "curious",  kf_curious,  ARRAY_SIZE(kf_curious),  ZONE_NEAR | ZONE_FAR},
-  { "startled", kf_startled, ARRAY_SIZE(kf_startled), ZONE_CLOSE | ZONE_NEAR},
-  { "long look", kf_long_look, ARRAY_SIZE(kf_long_look), ZONE_NEAR},
+  //  name          keyframes         count                         zones
+  { "nod",       kf_nod,       ARRAY_SIZE(kf_nod),       ZONE_NEAR | ZONE_FAR      },
+  { "shy",       kf_shy,       ARRAY_SIZE(kf_shy),       ZONE_ALL                  },
+  { "lean_in",   kf_lean_in,   ARRAY_SIZE(kf_lean_in),   ZONE_CLOSE                },
+  { "curious",   kf_curious,   ARRAY_SIZE(kf_curious),   ZONE_NEAR | ZONE_FAR      },
+  { "startled",  kf_startled,  ARRAY_SIZE(kf_startled),  ZONE_CLOSE | ZONE_NEAR    },
+  { "long look", kf_long_look, ARRAY_SIZE(kf_long_look), ZONE_NEAR                 },
+  { "home",      kf_home,      ARRAY_SIZE(kf_home),      ZONE_FAR                  },
 };
 
 const int ANIMATION_COUNT = ARRAY_SIZE(allAnimations);
@@ -133,7 +146,8 @@ struct AnimDeck {
   int  cursor;
 };
 
-static AnimDeck decks[3];  // 0 = CLOSE, 1 = NEAR, 2 = FAR
+static AnimDeck   decks[3];       // 0 = CLOSE, 1 = NEAR, 2 = FAR
+Animation*        animHome = nullptr;  // direct pointer to the home animation
 
 static void shuffleDeck(AnimDeck& deck) {
   for (int i = deck.count - 1; i > 0; i--) {
@@ -164,6 +178,13 @@ void buildDecks() {
       if (allAnimations[i].zones & zoneBits[z]) {
         decks[z].indices[pos++] = i;
       }
+    }
+  }
+
+  for (int i = 0; i < ANIMATION_COUNT; i++) {
+    if (strcmp(allAnimations[i].name, "home") == 0) {
+      animHome = &allAnimations[i];
+      break;
     }
   }
 }
