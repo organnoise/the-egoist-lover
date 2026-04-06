@@ -207,6 +207,55 @@ document.querySelectorAll('.nav-links a').forEach(function(a){
 });
 window.addEventListener('popstate',function(){navigate(location.href);});
 
+// ── Dashboard functions ─────────────────────────────────────
+var STATE_COL={IDLE:'#444','ZONE CHECK':'#aa0',ANIMATING:'#0f0',COOLDOWN:'#08f',RETRIGGER:'#f80','TEST MODE':'#a0f'};
+
+function updateDashboard(d){
+  var st=document.getElementById('dState');
+  if(!st)return;
+  st.textContent=d.state;
+  st.style.color=STATE_COL[d.state]||'#eee';
+  var pr=document.getElementById('dPres');
+  pr.textContent=d.pres?'YES  '+d.dist+' cm':'no';
+  pr.style.color=d.pres?'#0f0':'#444';
+  document.getElementById('dZone').textContent=(d.zone==='-'||d.zone==='OUT OF RANGE')?'—':d.zone;
+  document.getElementById('dAnim').textContent=d.anim==='-'?'—':d.anim;
+  document.getElementById('dCd').textContent=d.cd>=0?d.cd+'s':'—';
+}
+function loadWifiList(){
+  fetch('/wifi/list')
+    .then(function(r){return r.json();})
+    .then(function(list){
+      var el=document.getElementById('wifiList');
+      if(!el)return;
+      if(!list.length){el.innerHTML='<span style="color:#333;font-size:11px">No networks saved.</span>';return;}
+      el.innerHTML=list.map(function(s){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #222">'+
+          '<span style="color:#eee">'+s+'</span>'+
+          '<button onclick="deleteWifi(\''+s.replace(/'/g,"\\'")+'\')" style="padding:2px 8px;font-size:11px;border-color:#633;color:#f66">remove</button>'+
+          '</div>';
+      }).join('');
+    })
+    .catch(function(){var el=document.getElementById('wifiList');if(el)el.innerHTML='<span style="color:#f66;font-size:11px">Load failed</span>';});
+}
+function addWifi(){
+  var ssid=document.getElementById('wSSID').value.trim();
+  if(!ssid)return;
+  var pass=document.getElementById('wPass').value;
+  fetch('/wifi/add?ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent(pass))
+    .then(function(){document.getElementById('wSSID').value='';document.getElementById('wPass').value='';loadWifiList();});
+}
+function deleteWifi(ssid){fetch('/wifi/delete?ssid='+encodeURIComponent(ssid)).then(loadWifiList);}
+function applySettings(){
+  var keys=['ZONE_CLOSE_MAX','ZONE_NEAR_MAX','ZONE_FAR_MAX','COOLDOWN_CLOSE_MS','COOLDOWN_NEAR_MS','COOLDOWN_FAR_MS','RETRIGGER_DELAY_MS','ZONE_CHECK_TIMEOUT_MS'];
+  var q=keys.map(function(k){return k+'='+document.getElementById(k).value;}).join('&');
+  q+='&SEN_MIN='+document.getElementById('SEN_MIN').value;
+  q+='&SEN_MAX='+document.getElementById('SEN_MAX').value;
+  q+='&SEN_ABS='+document.getElementById('SEN_ABS').value;
+  fetch('/settings?'+q);
+}
+function initDashboard(){loadWifiList();}
+
 // Init shared systems
 wsConnect();
 )js";
@@ -260,7 +309,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 .row{display:flex;align-items:center;margin-bottom:8px}
 .row:last-child{margin-bottom:0}
 label{width:190px;color:#777;flex-shrink:0}
-input[type=number]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;width:80px;font-family:monospace;font-size:13px;border-radius:2px}
+input[type=number]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;width:80px;font-family:monospace;font-size:12px;border-radius:2px}
 .hint-row{color:#444;font-size:11px;margin-left:8px}
 #applyBtn{width:100%;padding:10px;margin-top:4px}
 #main{max-width:580px}
@@ -274,56 +323,6 @@ input[type=number]{background:#000;border:1px solid #444;color:#eee;padding:4px 
 %HTML_LOG%
 <script>%JS_SHARED%</script>
 <script id="pageInit">initDashboard();</script>
-<script>
-var STATE_COL={IDLE:'#444','ZONE CHECK':'#aa0',ANIMATING:'#0f0',COOLDOWN:'#08f',RETRIGGER:'#f80','TEST MODE':'#a0f'};
-
-function updateDashboard(d){
-  var st=document.getElementById('dState');
-  if(!st)return;
-  st.textContent=d.state;
-  st.style.color=STATE_COL[d.state]||'#eee';
-  var pr=document.getElementById('dPres');
-  pr.textContent=d.pres?'YES  '+d.dist+' cm':'no';
-  pr.style.color=d.pres?'#0f0':'#444';
-  document.getElementById('dZone').textContent=(d.zone==='-'||d.zone==='OUT OF RANGE')?'—':d.zone;
-  document.getElementById('dAnim').textContent=d.anim==='-'?'—':d.anim;
-  document.getElementById('dCd').textContent=d.cd>=0?d.cd+'s':'—';
-}
-
-function loadWifiList(){
-  fetch('/wifi/list')
-    .then(function(r){return r.json();})
-    .then(function(list){
-      var el=document.getElementById('wifiList');
-      if(!el)return;
-      if(!list.length){el.innerHTML='<span style="color:#333;font-size:11px">No networks saved.</span>';return;}
-      el.innerHTML=list.map(function(s){
-        return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #222">'+
-          '<span style="color:#eee">'+s+'</span>'+
-          '<button onclick="deleteWifi(\''+s.replace(/'/g,"\\'")+'\')" style="padding:2px 8px;font-size:11px;border-color:#633;color:#f66">remove</button>'+
-          '</div>';
-      }).join('');
-    })
-    .catch(function(){var el=document.getElementById('wifiList');if(el)el.innerHTML='<span style="color:#f66;font-size:11px">Load failed</span>';});
-}
-function addWifi(){
-  var ssid=document.getElementById('wSSID').value.trim();
-  if(!ssid)return;
-  var pass=document.getElementById('wPass').value;
-  fetch('/wifi/add?ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent(pass))
-    .then(function(){document.getElementById('wSSID').value='';document.getElementById('wPass').value='';loadWifiList();});
-}
-function deleteWifi(ssid){fetch('/wifi/delete?ssid='+encodeURIComponent(ssid)).then(loadWifiList);}
-function applySettings(){
-  var keys=['ZONE_CLOSE_MAX','ZONE_NEAR_MAX','ZONE_FAR_MAX','COOLDOWN_CLOSE_MS','COOLDOWN_NEAR_MS','COOLDOWN_FAR_MS','RETRIGGER_DELAY_MS','ZONE_CHECK_TIMEOUT_MS'];
-  var q=keys.map(function(k){return k+'='+document.getElementById(k).value;}).join('&');
-  q+='&SEN_MIN='+document.getElementById('SEN_MIN').value;
-  q+='&SEN_MAX='+document.getElementById('SEN_MAX').value;
-  q+='&SEN_ABS='+document.getElementById('SEN_ABS').value;
-  fetch('/settings?'+q);
-}
-function initDashboard(){loadWifiList();}
-</script>
 </body>
 </html>
 )rawhtml";
@@ -815,8 +814,8 @@ static String _assemblePage(const char* pageTemplate, const char* contentTemplat
   page.replace("%HTML_NAV%",          FPSTR(HTML_NAV));
   page.replace("%HTML_LOG%",          FPSTR(HTML_LOG));
   page.replace("%JS_SHARED%",         FPSTR(JS_SHARED));
-  page.replace("%DASHBOARD_CONTENT%", contentTemplate ? FPSTR(contentTemplate) : "");
-  page.replace("%ANIMATIONS_CONTENT%",contentTemplate ? FPSTR(contentTemplate) : "");
+  page.replace("%DASHBOARD_CONTENT%",  contentTemplate ? String(FPSTR(contentTemplate)) : String(""));
+  page.replace("%ANIMATIONS_CONTENT%", contentTemplate ? String(FPSTR(contentTemplate)) : String(""));
 
   // Inject live settings values
   page.replace("%ZONE_CLOSE_MAX%",        String(ZONE_CLOSE_MAX));

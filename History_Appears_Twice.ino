@@ -173,33 +173,32 @@ void loop() {
   static unsigned long _lastStateUpdate = 0;
   if (millis() - _lastStateUpdate >= 500) {
     _lastStateUpdate = millis();
-    int cd = -1;
-    const char* stStr;
-    switch (currentState) {
-      case STATE_IDLE:       stStr = "IDLE";       break;
-      case STATE_ZONE_CHECK: stStr = "ZONE CHECK"; break;
-      case STATE_ANIMATING:  stStr = "ANIMATING";  break;
-      case STATE_COOLDOWN:
-        stStr = "COOLDOWN";
-        cd = max(0, (cooldownForZone(activeZone) - (int)(millis() - cooldownStart)) / 1000);
-        break;
-      case STATE_RETRIGGER:
-        stStr = "RETRIGGER";
-        cd = max(0, (RETRIGGER_DELAY_MS - (int)(millis() - retriggerStart)) / 1000);
-        break;
-      default: stStr = "IDLE";
+    if (isTestModeActive()) {
+      wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
+    } else {
+      int cd = -1;
+      const char* stStr;
+      switch (currentState) {
+        case STATE_IDLE:       stStr = "IDLE";       break;
+        case STATE_ZONE_CHECK: stStr = "ZONE CHECK"; break;
+        case STATE_ANIMATING:  stStr = "ANIMATING";  break;
+        case STATE_COOLDOWN:
+          stStr = "COOLDOWN";
+          cd = max(0, (cooldownForZone(activeZone) - (int)(millis() - cooldownStart)) / 1000);
+          break;
+        case STATE_RETRIGGER:
+          stStr = "RETRIGGER";
+          cd = max(0, (RETRIGGER_DELAY_MS - (int)(millis() - retriggerStart)) / 1000);
+          break;
+        default: stStr = "IDLE";
+      }
+      wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
+                    mmwave.presenceDetected, mmwave.detectedDistance, cd);
     }
-    wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
-                  mmwave.presenceDetected, mmwave.detectedDistance, cd);
   }
 
   // Test mode — let the animation test tool drive the servo
   if (isTestModeActive()) {
-    static unsigned long _lastTsu = 0;
-    if (millis() - _lastTsu >= 500) {
-      _lastTsu = millis();
-      wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
-    }
     tickTestMode();
     return;
   }
