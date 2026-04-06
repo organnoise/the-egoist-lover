@@ -66,7 +66,7 @@ extern MmWave mmwave;
 
 
 // ============================================================
-// HTML PAGE (stored in flash via PROGMEM)
+// DASHBOARD PAGE (stored in flash via PROGMEM)
 // ============================================================
 // Placeholders like %ZONE_CLOSE_MAX% are replaced at serve time
 // with the current live values of the extern variables above.
@@ -79,7 +79,18 @@ static const char PAGE_HTML[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <title>The Egoist Lover</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:580px}
+body{background:#111;color:#ccc;font-family:monospace;font-size:13px;max-width:580px;margin:0 auto}
+nav{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:10}
+.brand{color:#fff;font-size:12px;letter-spacing:2px;opacity:.7}
+.nav-links{display:flex;gap:6px;flex:1}
+.nav-links a{color:#444;font-size:11px;text-decoration:none;padding:3px 7px;border-radius:2px;border:1px solid transparent}
+.nav-links a:hover{color:#888}
+.nav-links a.active{color:#ccc;border-color:#333}
+.nav-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+#navPauseBtn{padding:4px 10px;font-size:11px}
+#wsDot{font-size:14px;color:#555}
+button.on{border-color:#f80;color:#f80}
+.main{padding:16px}
 h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
 .card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
 .row{display:flex;align-items:center;margin-bottom:8px}
@@ -102,6 +113,18 @@ button:hover{background:#2a2a2a;border-color:#666}
 </style>
 </head>
 <body>
+<nav>
+  <span class="brand">TEL</span>
+  <div class="nav-links">
+    <a href="/" class="active">Dashboard</a>
+    <a href="/animations">Animations</a>
+  </div>
+  <div class="nav-right">
+    <button id="navPauseBtn" onclick="togglePause()">⏸ Pause</button>
+    <span id="wsDot" title="WebSocket">●</span>
+  </div>
+</nav>
+<div class="main">
 
 <div class="card">
 <h2>Status</h2>
@@ -157,11 +180,11 @@ button:hover{background:#2a2a2a;border-color:#666}
 <div class="btns"><button onclick="addWifi()">+ Add Network</button></div>
 <p class="hint" style="margin-top:8px">Arduino tries each network in order at boot. Takes effect on reboot.</p>
 </div>
-<a href="/test"       style="display:inline-block;margin-top:12px;margin-right:16px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animation Test Tool</a>
-<a href="/animations" style="display:inline-block;margin-top:12px;color:#333;font-size:11px;text-decoration:none;font-family:monospace">→ Animations</a>
+
+</div><!-- .main -->
 
 <script>
-var ws, muted = false;
+var ws, muted=false, testMode=false;
 var STATE_COL = {IDLE:'#444','ZONE CHECK':'#aa0',ANIMATING:'#0f0',COOLDOWN:'#08f',RETRIGGER:'#f80','TEST MODE':'#a0f'};
 
 function connect() {
@@ -181,11 +204,24 @@ function connect() {
 function setStatus(msg, col) {
   var el = document.getElementById('wsStatus');
   el.textContent = msg; el.style.color = col;
+  document.getElementById('wsDot').style.color = col;
+}
+function togglePause() {
+  testMode = !testMode;
+  fetch('/testmode?v=' + (testMode ? '1' : '0'));
+  updatePauseBtn();
+}
+function updatePauseBtn() {
+  var b = document.getElementById('navPauseBtn');
+  b.textContent = testMode ? '▶ Resume' : '⏸ Pause';
+  b.className = testMode ? 'on' : '';
 }
 connect();
 loadWifiList();
 
 function updateDashboard(d) {
+  var tm = d.state === 'TEST MODE';
+  if (tm !== testMode) { testMode = tm; updatePauseBtn(); }
   var st = document.getElementById('dState');
   st.textContent = d.state;
   st.style.color = STATE_COL[d.state] || '#eee';
@@ -256,226 +292,10 @@ function applySettings() {
 
 
 // ============================================================
-// TEST PAGE (stored in flash)
+// TEST PAGE — redirects to /animations
 // ============================================================
 
-static const char PAGE_TEST[] PROGMEM = R"rawhtml(<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>The Egoist Lover — Animation Test</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:580px}
-h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
-.card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
-textarea{width:100%;background:#000;border:1px solid #444;color:#eee;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
-#kfInput{height:130px}
-#codeOut{height:110px;color:#0f0;margin-top:8px}
-.hint{color:#333;font-size:11px;margin-top:6px}
-button{background:#222;border:1px solid #444;color:#ddd;padding:6px 12px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
-button:hover{background:#2a2a2a;border-color:#666}
-button:disabled{opacity:.25;cursor:default;pointer-events:none}
-button.on{border-color:#0f0;color:#0f0}
-.btns{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
-.frame{padding:5px 8px;margin-bottom:3px;border-radius:2px;border:1px solid #1a1a1a;color:#444;font-size:12px;display:flex;gap:10px}
-.frame.active{background:#0a2a0a;border-color:#0f0;color:#eee}
-.frame.done{color:#222}
-.fn{width:24px;flex-shrink:0}
-.frame.active .fn{color:#0f0}
-#status{color:#555;font-size:11px;margin-top:8px}
-#wsStatus{color:#555;font-size:11px;margin-bottom:10px}
-input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px;width:180px}
-.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
-a{color:#333;font-size:11px;text-decoration:none;font-family:monospace}
-a:hover{color:#888}
-</style>
-</head>
-<body>
-
-<div class="topbar">
-  <span style="color:#fff;font-size:12px;letter-spacing:1px">ANIMATION TEST</span>
-  <a href="/">← settings</a>
-</div>
-<div id="wsStatus">connecting...</div>
-
-<div class="card">
-<h2>Test Mode</h2>
-<button id="testModeBtn" onclick="toggleTestMode()">Enter Test Mode</button>
-<p class="hint" style="margin-top:8px">Pauses the state machine. Servo responds only to this tool.</p>
-</div>
-
-<div class="card">
-<h2>Keyframes</h2>
-<textarea id="kfInput" placeholder="90, 0, 200&#10;60, 150, 300&#10;90, 150, 400"></textarea>
-<p class="hint">One per line &nbsp;—&nbsp; <span style="color:#555">position°,  travel_ms,  hold_ms</span> &nbsp;·&nbsp; travel=0 snaps instantly</p>
-<div class="btns"><button onclick="parseAndShow()">Parse</button></div>
-</div>
-
-<div class="card">
-<h2>Playback</h2>
-<div id="frameList"><p class="hint">Parse keyframes above to see them here.</p></div>
-<div class="btns">
-  <button onclick="play()">▶ Play</button>
-  <button onclick="pause()">⏸ Pause</button>
-  <button onclick="stop()">■ Stop</button>
-  <button id="loopBtn" onclick="toggleLoop()">⟳ Loop: Off</button>
-</div>
-<div class="btns">
-  <button id="bkBtn" onclick="step(-1)" disabled>◀ Step Back</button>
-  <button id="fwdBtn" onclick="step(1)"  disabled>Step Fwd ▶</button>
-  <span style="color:#333;font-size:11px;padding-top:8px">enable by pausing first</span>
-</div>
-<div id="status">—</div>
-</div>
-
-<div class="card">
-<h2>Export</h2>
-<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-  <span style="color:#555;font-size:11px">Name:</span>
-  <input type="text" id="animName" placeholder="my_animation" oninput="updateCode()">
-</div>
-<div style="display:flex;gap:14px;margin-bottom:8px">
-  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_close" onchange="updateCode()"> close</label>
-  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_near" checked onchange="updateCode()"> near</label>
-  <label style="color:#666;font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ez_far" onchange="updateCode()"> far</label>
-</div>
-<textarea id="codeOut" readonly></textarea>
-<div class="btns"><button onclick="copyCode()">Copy JSON</button></div>
-</div>
-
-<script>
-var ws, testMode=false, looping=false, paused=false;
-var parsedFrames=[], currentFrame=-1;
-
-function connect(){
-  ws=new WebSocket('ws://'+location.hostname+':81/');
-  ws.onopen=function(){setWs('connected','#0f0');};
-  ws.onclose=function(){setWs('disconnected','#f66');setTimeout(connect,2000);};
-  ws.onmessage=function(e){
-    try{var d=JSON.parse(e.data);if(d.t==='tf'){onFrameUpdate(d.f);return;}}catch(ex){}
-  };
-}
-function setWs(m,c){var el=document.getElementById('wsStatus');el.textContent=m;el.style.color=c;}
-connect();
-
-function toggleTestMode(){
-  testMode=!testMode;
-  fetch('/testmode?v='+(testMode?'1':'0'));
-  var b=document.getElementById('testModeBtn');
-  b.textContent=testMode?'Exit Test Mode':'Enter Test Mode';
-  b.className=testMode?'on':'';
-}
-
-function parseAndShow(){
-  parsedFrames=[];
-  document.getElementById('kfInput').value.split('\n').forEach(function(line){
-    line=line.trim();
-    if(!line||line.startsWith('//'))return;
-    var p=line.split(',');
-    if(p.length>=3)parsedFrames.push({pos:parseInt(p[0]),travel:parseInt(p[1]),hold:parseInt(p[2])});
-  });
-  renderFrameList(-1);
-  updateCode();
-}
-
-function renderFrameList(activeIdx){
-  var el=document.getElementById('frameList');
-  if(!parsedFrames.length){el.innerHTML='<p class="hint">No valid keyframes.</p>';return;}
-  var h='';
-  for(var i=0;i<parsedFrames.length;i++){
-    var f=parsedFrames[i],cls=i===activeIdx?'active':(activeIdx>=0&&i<activeIdx?'done':'');
-    h+='<div class="frame '+cls+'" id="fr'+i+'">';
-    h+='<span class="fn">#'+(i+1)+'</span>';
-    h+='<span>'+f.pos+'°</span>';
-    h+='<span>travel '+f.travel+'ms</span>';
-    h+='<span>hold '+f.hold+'ms</span>';
-    h+='</div>';
-  }
-  el.innerHTML=h;
-  if(activeIdx>=0){var r=document.getElementById('fr'+activeIdx);if(r)r.scrollIntoView({block:'nearest'});}
-}
-
-function onFrameUpdate(f){
-  currentFrame=f;
-  // Step buttons only usable when paused AND animation is mid-sequence
-  setStepping(paused && f!==-1);
-  if(f===-1){
-    document.getElementById('status').textContent=looping?'Looping...':'Complete';
-    if(!looping)renderFrameList(-1);
-  } else {
-    renderFrameList(f);
-    document.getElementById('status').textContent='Frame '+(f+1)+' / '+parsedFrames.length;
-  }
-}
-
-function setStepping(enabled){
-  document.getElementById('bkBtn').disabled=!enabled;
-  document.getElementById('fwdBtn').disabled=!enabled;
-}
-
-function play(){
-  if(!parsedFrames.length)parseAndShow();
-  if(!parsedFrames.length)return;
-  paused=false;
-  setStepping(false);
-  fetch('/testplay',{method:'POST',body:document.getElementById('kfInput').value});
-  document.getElementById('status').textContent='Playing...';
-}
-
-function pause(){
-  paused=!paused;
-  fetch('/testpause');
-  setStepping(paused);
-  document.getElementById('status').textContent=paused?'Paused':'Resuming...';
-}
-
-function stop(){
-  paused=false;
-  looping=false;
-  var b=document.getElementById('loopBtn');
-  b.textContent='⟳ Loop: Off';b.className='';
-  setStepping(false);
-  fetch('/teststop');
-  renderFrameList(-1);
-  document.getElementById('status').textContent='Stopped';
-}
-
-function toggleLoop(){
-  looping=!looping;
-  fetch('/testloop?v='+(looping?'1':'0'));
-  var b=document.getElementById('loopBtn');
-  b.textContent='⟳ Loop: '+(looping?'On':'Off');
-  b.className=looping?'on':'';
-}
-
-function step(d){fetch('/teststep?d='+d);}
-
-function buildExportJson(){
-  if(!parsedFrames.length)return'';
-  var name=document.getElementById('animName').value.trim()||'my_animation';
-  var zones=['close','near','far'].filter(function(z){return document.getElementById('ez_'+z).checked;});
-  var kfLines=parsedFrames.map(function(f){return'    ['+f.pos+', '+f.travel+', '+f.hold+']';}).join(',\n');
-  return'{\n  "name": "'+name+'",\n  "zones": '+JSON.stringify(zones)+',\n  "keyframes": [\n'+kfLines+'\n  ]\n}';
-}
-
-function updateCode(){
-  document.getElementById('codeOut').value=buildExportJson();
-}
-
-function copyCode(){
-  var c=buildExportJson();
-  if(!c)return;
-  document.getElementById('codeOut').value=c;
-  navigator.clipboard.writeText(c).catch(function(){
-    var ta=document.getElementById('codeOut');ta.select();document.execCommand('copy');
-  });
-}
-</script>
-</body>
-</html>
-)rawhtml";
+static const char PAGE_TEST[] PROGMEM = "<meta http-equiv='refresh' content='0;url=/animations'>";
 
 
 // ============================================================
@@ -490,23 +310,35 @@ static const char PAGE_ANIMATIONS[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <title>The Egoist Lover — Animations</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:680px}
+body{background:#111;color:#ccc;font-family:monospace;font-size:13px;max-width:680px;margin:0 auto}
+nav{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:10}
+.brand{color:#fff;font-size:12px;letter-spacing:2px;opacity:.7}
+.nav-links{display:flex;gap:6px;flex:1}
+.nav-links a{color:#444;font-size:11px;text-decoration:none;padding:3px 7px;border-radius:2px;border:1px solid transparent}
+.nav-links a:hover{color:#888}
+.nav-links a.active{color:#ccc;border-color:#333}
+.nav-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+#navPauseBtn{padding:4px 10px;font-size:11px}
+#wsDot{font-size:14px;color:#555}
+.main{padding:16px}
 h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.5}
 .card{background:#1a1a1a;border:1px solid #2a2a2a;padding:14px;margin-bottom:12px;border-radius:2px}
-textarea{width:100%;background:#000;border:1px solid #444;color:#0f0;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
-#editor{height:260px}
-#addKf{height:90px;color:#eee}
+textarea{width:100%;background:#000;border:1px solid #444;color:#eee;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
+#kfInput{height:110px}
+#jsonPreview{height:100px;color:#0a0}
+#editor{height:260px;color:#0f0}
+.hint{color:#333;font-size:11px;margin-top:6px}
 button{background:#222;border:1px solid #444;color:#ddd;padding:6px 12px;cursor:pointer;font-family:monospace;font-size:12px;border-radius:2px}
 button:hover{background:#2a2a2a;border-color:#666}
+button:disabled{opacity:.25;cursor:default;pointer-events:none}
 button.on{border-color:#f80;color:#f80}
-.btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
-#msg{font-size:11px;color:#555}
-#msg.ok{color:#0f0}
-#msg.err{color:#f66}
-.hint{color:#333;font-size:11px;margin-top:6px}
-.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
-a{color:#333;font-size:11px;text-decoration:none;font-family:monospace}
-a:hover{color:#888}
+button.on-green{border-color:#0f0;color:#0f0}
+.btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.lbl{width:55px;color:#555;font-size:11px;flex-shrink:0}
+input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px;flex:1;min-width:0}
+.zcheck{display:flex;gap:14px;margin-bottom:8px}
+.zcheck label{color:#666;font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer}
 .acard{background:#111;border:1px solid #222;padding:9px 12px;margin-bottom:5px;border-radius:2px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .acard:last-child{margin-bottom:0}
 .aleft{flex:1;min-width:0}
@@ -516,30 +348,30 @@ a:hover{color:#888}
 .tag.close{background:#2a1a1a;border-color:#4a2a2a;color:#a55}
 .tag.near{background:#1a1a2a;border-color:#2a2a4a;color:#55a}
 .tag.far{background:#1a2a1a;border-color:#2a3a2a;color:#5a8}
-.row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.lbl{width:55px;color:#555;font-size:11px;flex-shrink:0}
-input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px;flex:1}
-.zcheck{display:flex;gap:14px;margin-bottom:8px}
-.zcheck label{color:#666;font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer}
-#wsStatus{color:#555;font-size:11px;margin-bottom:10px}
+.frame{padding:5px 8px;margin-bottom:3px;border-radius:2px;border:1px solid #1a1a1a;color:#444;font-size:12px;display:flex;gap:10px}
+.frame.active{background:#0a2a0a;border-color:#0f0;color:#eee}
+.frame.done{color:#222}
+.fn{width:24px;flex-shrink:0}
+.frame.active .fn{color:#0f0}
+#buildStatus{color:#555;font-size:11px;margin-top:8px}
+#msg{font-size:11px;color:#555}
+#msg.ok{color:#0f0}
+#msg.err{color:#f66}
 </style>
 </head>
 <body>
-
-<div class="topbar">
-  <span style="color:#fff;font-size:12px;letter-spacing:1px">ANIMATIONS</span>
-  <a href="/">← settings</a>
-</div>
-<div id="wsStatus">connecting...</div>
-
-<div class="card">
-<h2>System</h2>
-<div class="btns">
-  <button id="testBtn" onclick="toggleTestMode()">⏸ Pause System</button>
-  <button id="stopBtn" onclick="stopAnim()" style="display:none">■ Stop</button>
-</div>
-<p class="hint" style="margin-top:8px">Pause the state machine before testing animations.</p>
-</div>
+<nav>
+  <span class="brand">TEL</span>
+  <div class="nav-links">
+    <a href="/">Dashboard</a>
+    <a href="/animations" class="active">Animations</a>
+  </div>
+  <div class="nav-right">
+    <button id="navPauseBtn" onclick="togglePause()">⏸ Pause</button>
+    <span id="wsDot" title="WebSocket">●</span>
+  </div>
+</nav>
+<div class="main">
 
 <div class="card">
 <h2>Animation Library</h2>
@@ -547,22 +379,40 @@ input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6p
 </div>
 
 <div class="card">
-<h2>Add Animation</h2>
-<div class="row"><span class="lbl">Name</span><input type="text" id="addName" placeholder="my_animation"></div>
+<h2>Build Animation</h2>
+<div class="row"><span class="lbl">Name</span><input type="text" id="animName" placeholder="my_animation" oninput="onFormChange();updatePreview()"></div>
 <div class="zcheck">
-  <label><input type="checkbox" id="az_close"> close</label>
-  <label><input type="checkbox" id="az_near" checked> near</label>
-  <label><input type="checkbox" id="az_far"> far</label>
+  <label><input type="checkbox" id="az_close" onchange="onFormChange();updatePreview()"> close</label>
+  <label><input type="checkbox" id="az_near" checked onchange="onFormChange();updatePreview()"> near</label>
+  <label><input type="checkbox" id="az_far" onchange="onFormChange();updatePreview()"> far</label>
 </div>
-<textarea id="addKf" placeholder="90, 0, 200&#10;60, 150, 300&#10;90, 150, 400" spellcheck="false"></textarea>
-<p class="hint">One keyframe per line — position°, travel_ms, hold_ms</p>
-<div class="btns"><button onclick="addAnimation()">+ Add to Library</button></div>
+<textarea id="kfInput" placeholder="90, 0, 200&#10;60, 150, 300&#10;90, 150, 400" oninput="onFormChange();updatePreview()" spellcheck="false"></textarea>
+<p class="hint">One keyframe per line — position°, travel_ms, hold_ms &nbsp;·&nbsp; travel=0 snaps instantly</p>
+<div class="btns">
+  <button onclick="parseAndShow()">Parse</button>
+  <button onclick="playBuild()">▶ Play</button>
+  <button onclick="pauseBuild()">⏸ Pause</button>
+  <button onclick="stopBuild()">■ Stop</button>
+  <button id="loopBtn" onclick="toggleLoop()">⟳ Loop: Off</button>
+</div>
+<div class="btns">
+  <button id="bkBtn" onclick="step(-1)" disabled>◀ Back</button>
+  <button id="fwdBtn" onclick="step(1)" disabled>Fwd ▶</button>
+  <span style="color:#333;font-size:11px;padding-top:6px">pause first to step</span>
+</div>
+<div id="frameList" style="margin-top:10px"><p class="hint">Parse to preview frames here.</p></div>
+<div id="buildStatus">—</div>
+<h2 style="margin-top:14px">JSON Preview</h2>
+<textarea id="jsonPreview" readonly spellcheck="false"></textarea>
+<div class="btns">
+  <button onclick="addAnimation()">+ Add to Library</button>
+</div>
 </div>
 
 <div class="card">
 <h2>JSON Editor</h2>
 <textarea id="editor" spellcheck="false"></textarea>
-<p class="hint">Direct edit — or use Add Animation above and save here.</p>
+<p class="hint">Direct edit — or use Add to Library above and Save here.</p>
 <div class="btns">
   <button onclick="saveAnimations()">Save &amp; Reload</button>
   <button onclick="loadFromDevice()">Revert</button>
@@ -570,34 +420,42 @@ input[type=text]{background:#000;border:1px solid #444;color:#eee;padding:4px 6p
 </div>
 </div>
 
+</div><!-- .main -->
 <script>
-var ws, testMode=false, currentAnims=[], currentHome='home';
+var ws, testMode=false, looping=false, buildPaused=false;
+var parsedFrames=[], currentFrame=-1;
+var currentAnims=[], currentHome='home';
 
+// ── WebSocket ──────────────────────────────────────────────
 function connect(){
   ws=new WebSocket('ws://'+location.hostname+':81/');
-  ws.onopen=function(){setWs('connected','#0f0');};
-  ws.onclose=function(){setWs('disconnected','#f66');setTimeout(connect,2000);};
-  ws.onmessage=function(){};
+  ws.onopen=function(){setWsDot('#0f0');};
+  ws.onclose=function(){setWsDot('#f66');setTimeout(connect,2000);};
+  ws.onmessage=function(e){
+    try{
+      var d=JSON.parse(e.data);
+      if(d.t==='tf'){onFrameUpdate(d.f);return;}
+      if(d.t==='s'){var tm=d.state==='TEST MODE';if(tm!==testMode){testMode=tm;updatePauseBtn();}}
+    }catch(ex){}
+  };
 }
-function setWs(m,c){var el=document.getElementById('wsStatus');el.textContent=m;el.style.color=c;}
+function setWsDot(c){document.getElementById('wsDot').style.color=c;}
 connect();
 
-function formatAnimJson(data){
-  var out='{\n  "home": '+JSON.stringify(data.home||'home')+',\n  "animations": [\n';
-  var anims=data.animations||[];
-  anims.forEach(function(a,i){
-    out+='    {\n';
-    out+='      "name": '+JSON.stringify(a.name)+',\n';
-    out+='      "zones": '+JSON.stringify(a.zones)+',\n';
-    out+='      "keyframes": [\n';
-    a.keyframes.forEach(function(kf,ki){
-      out+='        '+JSON.stringify(kf)+(ki<a.keyframes.length-1?',':'')+'\n';
-    });
-    out+='      ]\n    }'+(i<anims.length-1?',':'')+'\n';
-  });
-  return out+'  ]\n}';
+// ── Nav Pause button ───────────────────────────────────────
+function togglePause(){
+  testMode=!testMode;
+  fetch('/testmode?v='+(testMode?'1':'0'));
+  if(!testMode){fetch('/teststop');setBuildStatus('Stopped');}
+  updatePauseBtn();
+}
+function updatePauseBtn(){
+  var b=document.getElementById('navPauseBtn');
+  b.textContent=testMode?'▶ Resume':'⏸ Pause';
+  b.className=testMode?'on':'';
 }
 
+// ── Library ────────────────────────────────────────────────
 function loadFromDevice(){
   setMsg('Loading...','');
   fetch('/animations/json')
@@ -616,54 +474,148 @@ function renderCards(){
   var el=document.getElementById('animCards');
   if(!currentAnims.length){el.innerHTML='<p class="hint">No animations loaded.</p>';return;}
   el.innerHTML=currentAnims.map(function(a,i){
-    var tags=(a.zones||[]).map(function(z){return '<span class="tag '+z+'">'+z+'</span>';}).join('');
-    return '<div class="acard">'+
+    var tags=(a.zones||[]).map(function(z){return'<span class="tag '+z+'">'+z+'</span>';}).join('');
+    return'<div class="acard">'+
       '<div class="aleft">'+
         '<div class="aname">'+a.name+(a.name===currentHome?' <span style="color:#555;font-size:10px">(home)</span>':'')+'</div>'+
         '<div class="atags">'+tags+'</div>'+
       '</div>'+
-      '<button onclick="playAnim('+i+')" style="flex-shrink:0;border-color:#2a4a2a;color:#4a8">▶</button>'+
+      '<button onclick="playLibraryAnim('+i+')" style="flex-shrink:0;border-color:#2a4a2a;color:#4a8">▶</button>'+
     '</div>';
   }).join('');
 }
 
-function playAnim(idx){
+function playLibraryAnim(idx){
   var anim=currentAnims[idx];
   if(!anim)return;
-  if(!testMode){testMode=true;fetch('/testmode?v=1');updateTestBtn();}
-  document.getElementById('stopBtn').style.display='inline-block';
+  ensurePaused();
   var body=anim.keyframes.map(function(kf){return kf.join(', ');}).join('\n');
   fetch('/testplay',{method:'POST',body:body});
-  setMsg('Playing: '+anim.name,'ok');
+  setBuildStatus('Playing: '+anim.name);
 }
 
-function stopAnim(){fetch('/teststop');setMsg('Stopped','');}
-
-function toggleTestMode(){
-  testMode=!testMode;
-  fetch('/testmode?v='+(testMode?'1':'0'));
-  if(!testMode){fetch('/teststop');document.getElementById('stopBtn').style.display='none';}
-  updateTestBtn();
+// ── Builder form — localStorage persistence ────────────────
+function onFormChange(){
+  localStorage.setItem('tel_kfInput',document.getElementById('kfInput').value);
+  localStorage.setItem('tel_animName',document.getElementById('animName').value);
+  ['close','near','far'].forEach(function(z){
+    localStorage.setItem('tel_az_'+z,document.getElementById('az_'+z).checked?'1':'0');
+  });
+}
+function restoreFormState(){
+  var kf=localStorage.getItem('tel_kfInput');
+  if(kf!==null)document.getElementById('kfInput').value=kf;
+  var nm=localStorage.getItem('tel_animName');
+  if(nm!==null)document.getElementById('animName').value=nm;
+  ['close','near','far'].forEach(function(z){
+    var v=localStorage.getItem('tel_az_'+z);
+    if(v!==null)document.getElementById('az_'+z).checked=v==='1';
+  });
 }
 
-function updateTestBtn(){
-  var b=document.getElementById('testBtn');
-  b.textContent=testMode?'▶ Resume System':'⏸ Pause System';
-  b.className=testMode?'on':'';
-}
-
-function addAnimation(){
-  var name=document.getElementById('addName').value.trim();
-  if(!name){setMsg('Name required','err');return;}
-  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
-  if(!zones.length){setMsg('Select at least one zone','err');return;}
-  var keyframes=[];
-  document.getElementById('addKf').value.split('\n').forEach(function(line){
+// ── Keyframe Parser ────────────────────────────────────────
+function parseKfText(){
+  var out=[];
+  document.getElementById('kfInput').value.split('\n').forEach(function(line){
     line=line.trim();
     if(!line||line.startsWith('//'))return;
     var p=line.split(',');
-    if(p.length>=3)keyframes.push([parseInt(p[0]),parseInt(p[1]),parseInt(p[2])]);
+    if(p.length>=3)out.push({pos:parseInt(p[0]),travel:parseInt(p[1]),hold:parseInt(p[2])});
   });
+  return out;
+}
+function parseAndShow(){
+  parsedFrames=parseKfText();
+  renderFrameList(-1);
+  updatePreview();
+}
+function renderFrameList(activeIdx){
+  var el=document.getElementById('frameList');
+  if(!parsedFrames.length){el.innerHTML='<p class="hint">No valid keyframes.</p>';return;}
+  var h='';
+  for(var i=0;i<parsedFrames.length;i++){
+    var f=parsedFrames[i],cls=i===activeIdx?'active':(activeIdx>=0&&i<activeIdx?'done':'');
+    h+='<div class="frame '+cls+'" id="fr'+i+'">'+
+      '<span class="fn">#'+(i+1)+'</span>'+
+      '<span>'+f.pos+'°</span>'+
+      '<span>travel '+f.travel+'ms</span>'+
+      '<span>hold '+f.hold+'ms</span>'+
+    '</div>';
+  }
+  el.innerHTML=h;
+  if(activeIdx>=0){var r=document.getElementById('fr'+activeIdx);if(r)r.scrollIntoView({block:'nearest'});}
+}
+function onFrameUpdate(f){
+  currentFrame=f;
+  setStepping(buildPaused&&f!==-1);
+  if(f===-1){
+    setBuildStatus(looping?'Looping...':'Complete');
+    if(!looping)renderFrameList(-1);
+  }else{
+    if(parsedFrames.length)renderFrameList(f);
+    setBuildStatus('Frame '+(f+1)+(parsedFrames.length?' / '+parsedFrames.length:''));
+  }
+}
+function setStepping(on){
+  document.getElementById('bkBtn').disabled=!on;
+  document.getElementById('fwdBtn').disabled=!on;
+}
+
+// ── Playback ───────────────────────────────────────────────
+function ensurePaused(){
+  if(!testMode){testMode=true;fetch('/testmode?v=1');updatePauseBtn();}
+}
+function playBuild(){
+  parsedFrames=parseKfText();
+  if(!parsedFrames.length)return;
+  ensurePaused();
+  buildPaused=false;setStepping(false);
+  fetch('/testplay',{method:'POST',body:parsedFrames.map(function(f){return f.pos+', '+f.travel+', '+f.hold;}).join('\n')});
+  setBuildStatus('Playing...');
+  renderFrameList(0);
+}
+function pauseBuild(){
+  buildPaused=!buildPaused;
+  fetch('/testpause');
+  setStepping(buildPaused);
+  setBuildStatus(buildPaused?'Paused':'Resuming...');
+}
+function stopBuild(){
+  buildPaused=false;looping=false;
+  document.getElementById('loopBtn').textContent='⟳ Loop: Off';
+  document.getElementById('loopBtn').className='';
+  setStepping(false);fetch('/teststop');
+  renderFrameList(-1);setBuildStatus('Stopped');
+}
+function toggleLoop(){
+  looping=!looping;
+  fetch('/testloop?v='+(looping?'1':'0'));
+  var b=document.getElementById('loopBtn');
+  b.textContent='⟳ Loop: '+(looping?'On':'Off');
+  b.className=looping?'on-green':'';
+}
+function step(d){fetch('/teststep?d='+d);}
+
+// ── JSON Preview ───────────────────────────────────────────
+function buildPreviewJson(){
+  var frames=parsedFrames.length?parsedFrames:parseKfText();
+  if(!frames.length)return'';
+  var name=document.getElementById('animName').value.trim()||'my_animation';
+  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
+  var kfLines=frames.map(function(f){return'    ['+f.pos+', '+f.travel+', '+f.hold+']';}).join(',\n');
+  return'{\n  "name": "'+name+'",\n  "zones": '+JSON.stringify(zones)+',\n  "keyframes": [\n'+kfLines+'\n  ]\n}';
+}
+function updatePreview(){
+  document.getElementById('jsonPreview').value=buildPreviewJson();
+}
+
+// ── Add to Library ─────────────────────────────────────────
+function addAnimation(){
+  var name=document.getElementById('animName').value.trim();
+  if(!name){setMsg('Name required','err');return;}
+  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
+  if(!zones.length){setMsg('Select at least one zone','err');return;}
+  var keyframes=parseKfText().map(function(f){return[f.pos,f.travel,f.hold];});
   if(!keyframes.length){setMsg('No valid keyframes','err');return;}
   var txt=document.getElementById('editor').value;
   var data;
@@ -673,10 +625,24 @@ function addAnimation(){
   currentAnims=data.animations;
   renderCards();
   setMsg('"'+name+'" added — hit Save & Reload to persist','ok');
-  document.getElementById('addName').value='';
-  document.getElementById('addKf').value='';
 }
 
+// ── JSON Editor ────────────────────────────────────────────
+function formatAnimJson(data){
+  var out='{\n  "home": '+JSON.stringify(data.home||'home')+',\n  "animations": [\n';
+  var anims=data.animations||[];
+  anims.forEach(function(a,i){
+    out+='    {\n';
+    out+='      "name": '+JSON.stringify(a.name)+',\n';
+    out+='      "zones": '+JSON.stringify(a.zones)+',\n';
+    out+='      "keyframes": [\n';
+    a.keyframes.forEach(function(kf,ki){
+      out+='        '+JSON.stringify(kf)+(ki<a.keyframes.length-1?',':'')+'\n';
+    });
+    out+='      ]\n    }'+(i<anims.length-1?',':'')+'\n';
+  });
+  return out+'  ]\n}';
+}
 function saveAnimations(){
   var txt=document.getElementById('editor').value;
   try{JSON.parse(txt);}catch(e){setMsg('Invalid JSON: '+e.message,'err');return;}
@@ -687,8 +653,12 @@ function saveAnimations(){
     .catch(function(e){setMsg('Save failed: '+e.message,'err');});
 }
 
+function setBuildStatus(t){document.getElementById('buildStatus').textContent=t;}
 function setMsg(txt,type){var el=document.getElementById('msg');el.textContent=txt;el.className=type||'';}
 
+// ── Init ───────────────────────────────────────────────────
+restoreFormState();
+updatePreview();
 loadFromDevice();
 </script>
 </body>
@@ -1052,7 +1022,8 @@ static void _handleAnimationsSave() {
 }
 
 static void _handleTestPage() {
-  _httpServer.send(200, "text/html", FPSTR(PAGE_TEST));
+  _httpServer.sendHeader("Location", "/animations", true);
+  _httpServer.send(302, "text/plain", "");
 }
 
 static int _parseTestKeyframes(const String& body) {
