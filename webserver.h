@@ -42,7 +42,7 @@
 // WIFI CREDENTIALS
 // ============================================================
 
-#define AP_SSID     "HistoryAppearsTwice"  // access point name (always on)
+#define AP_SSID     "TheEgoistLover"        // access point name (always on)
 #define AP_PASSWORD ""                     // "" = open AP
 
 // Station networks are managed via the browser settings page
@@ -76,7 +76,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>History Appears Twice</title>
+<title>The Egoist Lover</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:580px}
@@ -264,7 +264,7 @@ static const char PAGE_TEST[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HAT — Animation Test</title>
+<title>The Egoist Lover — Animation Test</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:580px}
@@ -487,7 +487,7 @@ static const char PAGE_ANIMATIONS[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HAT — Animations</title>
+<title>The Egoist Lover — Animations</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#111;color:#ccc;font-family:monospace;font-size:13px;padding:16px;max-width:680px}
@@ -1201,8 +1201,8 @@ void initWebServer() {
       if (WiFi.status() == WL_CONNECTED) {
         Serial.print("[WIFI] STA connected  —  http://");
         Serial.println(WiFi.localIP());
-        if (MDNS.begin("historyappearstwise")) {
-          Serial.println("[WIFI] mDNS started  —  http://historyappearstwise.local");
+        if (MDNS.begin("the-egoist-lover")) {
+          Serial.println("[WIFI] mDNS started  —  http://the-egoist-lover.local");
         }
         connected = true;
         break;
