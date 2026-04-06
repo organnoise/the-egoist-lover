@@ -5,6 +5,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <ESPmDNS.h>
+#include <ArduinoOTA.h>
 #include <EEPROM.h>
 #include <Preferences.h>
 #include "mmwave.h"
@@ -1186,6 +1187,40 @@ void initWebServer() {
     if (!connected) Serial.println("[WIFI] No saved networks found — AP only");
   }
 
+  // OTA updates — accessible from Arduino IDE "Port" menu over WiFi
+  ArduinoOTA.setHostname("the-egoist-lover");
+  ArduinoOTA.onStart([]() {
+    String t = ArduinoOTA.getCommand() == U_FLASH ? "firmware" : "filesystem";
+    wsBroadcast("[OTA] Starting update: " + t);
+    Serial.println("[OTA] Start: " + t);
+  });
+  ArduinoOTA.onEnd([]() {
+    wsBroadcast("[OTA] Update complete — rebooting");
+    Serial.println("[OTA] Done");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    static int lastPct = -1;
+    int pct = progress / (total / 100);
+    if (pct != lastPct && pct % 10 == 0) {
+      lastPct = pct;
+      wsBroadcast("[OTA] " + String(pct) + "%");
+      Serial.printf("[OTA] %u%%\r", pct);
+    }
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    String msg = "[OTA] Error: ";
+    if      (error == OTA_AUTH_ERROR)    msg += "auth failed";
+    else if (error == OTA_BEGIN_ERROR)   msg += "begin failed";
+    else if (error == OTA_CONNECT_ERROR) msg += "connect failed";
+    else if (error == OTA_RECEIVE_ERROR) msg += "receive failed";
+    else if (error == OTA_END_ERROR)     msg += "end failed";
+    else                                 msg += String(error);
+    wsBroadcast(msg);
+    Serial.println(msg);
+  });
+  ArduinoOTA.begin();
+  Serial.println("[OTA] Ready — visible in Arduino IDE > Port when on same network");
+
   // HTTP routes
   _httpServer.on("/",                _handleRoot);
   _httpServer.on("/settings",        _handleSettings);
@@ -1215,6 +1250,7 @@ void initWebServer() {
 }
 
 void webServerTick() {
+  ArduinoOTA.handle();
   _httpServer.handleClient();
   _wsServer.loop();
 }
