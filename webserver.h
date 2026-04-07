@@ -136,7 +136,7 @@ function wsConnect(){
     try{
       var d=JSON.parse(e.data);
       if(d.t==='s'){onStateMsg(d);return;}
-      if(d.t==='tf'){if(typeof onFrameUpdate==='function')onFrameUpdate(d.f);return;}
+      if(d.t==='tf'){onFrameUpdate(d.f);return;}
     }catch(ex){}
     appendLog(e.data);
   };
@@ -263,6 +263,170 @@ function applySettings(){
   fetch('/settings?'+q);
 }
 function initDashboard(){loadWifiList();}
+
+// ── Animations page functions ───────────────────────────────
+var looping=false, buildPaused=false;
+var parsedFrames=[], currentFrame=-1;
+var currentAnims=[], currentHome='home';
+
+function onFrameUpdate(f){
+  currentFrame=f;
+  setStepping(buildPaused&&f!==-1);
+  if(f===-1){
+    setBuildStatus(looping?'Looping...':'Complete');
+    if(!looping)renderFrameList(-1);
+  }else{
+    if(parsedFrames.length)renderFrameList(f);
+    setBuildStatus('Frame '+(f+1)+(parsedFrames.length?' / '+parsedFrames.length:''));
+  }
+}
+function loadFromDevice(){
+  setMsg('Loading...','');
+  fetch('/animations/json')
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(data){
+      currentAnims=data.animations||[];
+      currentHome=data.home||'home';
+      var ed=document.getElementById('editor');
+      if(ed)ed.value=formatAnimJson(data);
+      renderCards();
+      setMsg('Loaded — '+currentAnims.length+' animations','ok');
+    })
+    .catch(function(e){setMsg('Load failed: '+e.message,'err');});
+}
+function renderCards(){
+  var el=document.getElementById('animCards');
+  if(!el)return;
+  if(!currentAnims.length){el.innerHTML='<p class="hint">No animations loaded.</p>';return;}
+  el.innerHTML=currentAnims.map(function(a,i){
+    var tags=(a.zones||[]).map(function(z){return'<span class="tag '+z+'">'+z+'</span>';}).join('');
+    return'<div class="acard">'+
+      '<div class="aleft">'+
+        '<div class="aname">'+a.name+(a.name===currentHome?' <span style="color:#555;font-size:10px">(home)</span>':'')+' </div>'+
+        '<div class="atags">'+tags+'</div>'+
+      '</div>'+
+      '<button onclick="playLibraryAnim('+i+')" style="flex-shrink:0;border-color:#2a4a2a;color:#4a8">▶</button>'+
+    '</div>';
+  }).join('');
+}
+function playLibraryAnim(idx){
+  var anim=currentAnims[idx];
+  if(!anim)return;
+  ensurePaused();
+  fetch('/testplay',{method:'POST',body:anim.keyframes.map(function(kf){return kf.join(', ');}).join('\n')});
+  setBuildStatus('Playing: '+anim.name);
+}
+function onFormChange(){
+  localStorage.setItem('tel_kfInput',document.getElementById('kfInput').value);
+  localStorage.setItem('tel_animName',document.getElementById('animName').value);
+  ['close','near','far'].forEach(function(z){
+    localStorage.setItem('tel_az_'+z,document.getElementById('az_'+z).checked?'1':'0');
+  });
+}
+function restoreFormState(){
+  var kf=localStorage.getItem('tel_kfInput');
+  if(kf!==null)document.getElementById('kfInput').value=kf;
+  var nm=localStorage.getItem('tel_animName');
+  if(nm!==null)document.getElementById('animName').value=nm;
+  ['close','near','far'].forEach(function(z){
+    var v=localStorage.getItem('tel_az_'+z);
+    if(v!==null)document.getElementById('az_'+z).checked=v==='1';
+  });
+}
+function parseKfText(){
+  var out=[];
+  var kfEl=document.getElementById('kfInput');
+  if(!kfEl)return out;
+  kfEl.value.split('\n').forEach(function(line){
+    line=line.trim();
+    if(!line||line.startsWith('//'))return;
+    var p=line.split(',');
+    if(p.length>=3)out.push({pos:parseInt(p[0]),travel:parseInt(p[1]),hold:parseInt(p[2])});
+  });
+  return out;
+}
+function parseAndShow(){parsedFrames=parseKfText();renderFrameList(-1);updatePreview();}
+function renderFrameList(activeIdx){
+  var el=document.getElementById('frameList');
+  if(!el)return;
+  if(!parsedFrames.length){el.innerHTML='<p class="hint">No valid keyframes.</p>';return;}
+  var h='';
+  for(var i=0;i<parsedFrames.length;i++){
+    var f=parsedFrames[i],cls=i===activeIdx?'active':(activeIdx>=0&&i<activeIdx?'done':'');
+    h+='<div class="frame '+cls+'" id="fr'+i+'"><span class="fn">#'+(i+1)+'</span><span>'+f.pos+'°</span><span>travel '+f.travel+'ms</span><span>hold '+f.hold+'ms</span></div>';
+  }
+  el.innerHTML=h;
+  if(activeIdx>=0){var r=document.getElementById('fr'+activeIdx);if(r)r.scrollIntoView({block:'nearest'});}
+}
+function setStepping(on){
+  var bk=document.getElementById('bkBtn'),fw=document.getElementById('fwdBtn');
+  if(bk)bk.disabled=!on;if(fw)fw.disabled=!on;
+}
+function ensurePaused(){if(!testMode){testMode=true;fetch('/testmode?v=1');updatePauseBtn();}}
+function playBuild(){
+  parsedFrames=parseKfText();if(!parsedFrames.length)return;
+  ensurePaused();buildPaused=false;setStepping(false);
+  fetch('/testplay',{method:'POST',body:parsedFrames.map(function(f){return f.pos+', '+f.travel+', '+f.hold;}).join('\n')});
+  setBuildStatus('Playing...');renderFrameList(0);
+}
+function pauseBuild(){
+  buildPaused=!buildPaused;fetch('/testpause');
+  setStepping(buildPaused);setBuildStatus(buildPaused?'Paused':'Resuming...');
+}
+function stopBuild(){
+  buildPaused=false;looping=false;
+  var lb=document.getElementById('loopBtn');if(lb){lb.textContent='⟳ Loop: Off';lb.className='';}
+  setStepping(false);fetch('/teststop');renderFrameList(-1);setBuildStatus('Stopped');
+}
+function toggleLoop(){
+  looping=!looping;fetch('/testloop?v='+(looping?'1':'0'));
+  var b=document.getElementById('loopBtn');if(b){b.textContent='⟳ Loop: '+(looping?'On':'Off');b.className=looping?'on-green':'';}
+}
+function step(d){fetch('/teststep?d='+d);}
+function buildPreviewJson(){
+  var frames=parsedFrames.length?parsedFrames:parseKfText();if(!frames.length)return'';
+  var nameEl=document.getElementById('animName');
+  var name=nameEl?nameEl.value.trim()||'my_animation':'my_animation';
+  var zones=['close','near','far'].filter(function(z){var el=document.getElementById('az_'+z);return el&&el.checked;});
+  var kfLines=frames.map(function(f){return'    ['+f.pos+', '+f.travel+', '+f.hold+']';}).join(',\n');
+  return'{\n  "name": "'+name+'",\n  "zones": '+JSON.stringify(zones)+',\n  "keyframes": [\n'+kfLines+'\n  ]\n}';
+}
+function updatePreview(){var el=document.getElementById('jsonPreview');if(el)el.value=buildPreviewJson();}
+function addAnimation(){
+  var name=document.getElementById('animName').value.trim();
+  if(!name){setMsg('Name required','err');return;}
+  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
+  if(!zones.length){setMsg('Select at least one zone','err');return;}
+  var keyframes=parseKfText().map(function(f){return[f.pos,f.travel,f.hold];});
+  if(!keyframes.length){setMsg('No valid keyframes','err');return;}
+  var txt=document.getElementById('editor').value;
+  var data;try{data=JSON.parse(txt);}catch(e){setMsg('Fix JSON errors first','err');return;}
+  data.animations.push({name:name,zones:zones,keyframes:keyframes});
+  document.getElementById('editor').value=formatAnimJson(data);
+  currentAnims=data.animations;renderCards();
+  setMsg('"'+name+'" added — hit Save & Reload to persist','ok');
+}
+function formatAnimJson(data){
+  var out='{\n  "home": '+JSON.stringify(data.home||'home')+',\n  "animations": [\n';
+  (data.animations||[]).forEach(function(a,i){
+    out+='    {\n      "name": '+JSON.stringify(a.name)+',\n      "zones": '+JSON.stringify(a.zones)+',\n      "keyframes": [\n';
+    a.keyframes.forEach(function(kf,ki){out+='        '+JSON.stringify(kf)+(ki<a.keyframes.length-1?',':'')+'\n';});
+    out+='      ]\n    }'+(i<(data.animations||[]).length-1?',':'')+'\n';
+  });
+  return out+'  ]\n}';
+}
+function saveAnimations(){
+  var txt=document.getElementById('editor').value;
+  try{JSON.parse(txt);}catch(e){setMsg('Invalid JSON: '+e.message,'err');return;}
+  setMsg('Saving...','');
+  fetch('/animations/save',{method:'POST',headers:{'Content-Type':'application/json'},body:txt})
+    .then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t);});return r.text();})
+    .then(function(m){setMsg(m,'ok');loadFromDevice();})
+    .catch(function(e){setMsg('Save failed: '+e.message,'err');});
+}
+function setBuildStatus(t){var el=document.getElementById('buildStatus');if(el)el.textContent=t;}
+function setMsg(txt,type){var el=document.getElementById('pageMsg');if(el){el.textContent=txt;el.className='msg '+(type||'');}}
+function initAnimations(){restoreFormState();updatePreview();loadFromDevice();}
 
 // Init shared systems
 wsConnect();
@@ -436,181 +600,6 @@ input[type=text]{flex:1;min-width:0}
 %HTML_LOG%
 <script>%JS_SHARED%</script>
 <script id="pageInit">initAnimations();</script>
-<script>
-var looping=false, buildPaused=false;
-var parsedFrames=[], currentFrame=-1;
-var currentAnims=[], currentHome='home';
-
-function onFrameUpdate(f){
-  currentFrame=f;
-  setStepping(buildPaused&&f!==-1);
-  if(f===-1){
-    setBuildStatus(looping?'Looping...':'Complete');
-    if(!looping)renderFrameList(-1);
-  }else{
-    if(parsedFrames.length)renderFrameList(f);
-    setBuildStatus('Frame '+(f+1)+(parsedFrames.length?' / '+parsedFrames.length:''));
-  }
-}
-
-function loadFromDevice(){
-  setMsg('Loading...','');
-  fetch('/animations/json')
-    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-    .then(function(data){
-      currentAnims=data.animations||[];
-      currentHome=data.home||'home';
-      var ed=document.getElementById('editor');
-      if(ed)ed.value=formatAnimJson(data);
-      renderCards();
-      setMsg('Loaded — '+currentAnims.length+' animations','ok');
-    })
-    .catch(function(e){setMsg('Load failed: '+e.message,'err');});
-}
-
-function renderCards(){
-  var el=document.getElementById('animCards');
-  if(!el)return;
-  if(!currentAnims.length){el.innerHTML='<p class="hint">No animations loaded.</p>';return;}
-  el.innerHTML=currentAnims.map(function(a,i){
-    var tags=(a.zones||[]).map(function(z){return'<span class="tag '+z+'">'+z+'</span>';}).join('');
-    return'<div class="acard">'+
-      '<div class="aleft">'+
-        '<div class="aname">'+a.name+(a.name===currentHome?' <span style="color:#555;font-size:10px">(home)</span>':'')+' </div>'+
-        '<div class="atags">'+tags+'</div>'+
-      '</div>'+
-      '<button onclick="playLibraryAnim('+i+')" style="flex-shrink:0;border-color:#2a4a2a;color:#4a8">▶</button>'+
-    '</div>';
-  }).join('');
-}
-
-function playLibraryAnim(idx){
-  var anim=currentAnims[idx];
-  if(!anim)return;
-  ensurePaused();
-  fetch('/testplay',{method:'POST',body:anim.keyframes.map(function(kf){return kf.join(', ');}).join('\n')});
-  setBuildStatus('Playing: '+anim.name);
-}
-
-function onFormChange(){
-  localStorage.setItem('tel_kfInput',document.getElementById('kfInput').value);
-  localStorage.setItem('tel_animName',document.getElementById('animName').value);
-  ['close','near','far'].forEach(function(z){
-    localStorage.setItem('tel_az_'+z,document.getElementById('az_'+z).checked?'1':'0');
-  });
-}
-function restoreFormState(){
-  var kf=localStorage.getItem('tel_kfInput');
-  if(kf!==null)document.getElementById('kfInput').value=kf;
-  var nm=localStorage.getItem('tel_animName');
-  if(nm!==null)document.getElementById('animName').value=nm;
-  ['close','near','far'].forEach(function(z){
-    var v=localStorage.getItem('tel_az_'+z);
-    if(v!==null)document.getElementById('az_'+z).checked=v==='1';
-  });
-}
-
-function parseKfText(){
-  var out=[];
-  var kfEl=document.getElementById('kfInput');
-  if(!kfEl)return out;
-  kfEl.value.split('\n').forEach(function(line){
-    line=line.trim();
-    if(!line||line.startsWith('//'))return;
-    var p=line.split(',');
-    if(p.length>=3)out.push({pos:parseInt(p[0]),travel:parseInt(p[1]),hold:parseInt(p[2])});
-  });
-  return out;
-}
-function parseAndShow(){parsedFrames=parseKfText();renderFrameList(-1);updatePreview();}
-function renderFrameList(activeIdx){
-  var el=document.getElementById('frameList');
-  if(!el)return;
-  if(!parsedFrames.length){el.innerHTML='<p class="hint">No valid keyframes.</p>';return;}
-  var h='';
-  for(var i=0;i<parsedFrames.length;i++){
-    var f=parsedFrames[i],cls=i===activeIdx?'active':(activeIdx>=0&&i<activeIdx?'done':'');
-    h+='<div class="frame '+cls+'" id="fr'+i+'"><span class="fn">#'+(i+1)+'</span><span>'+f.pos+'°</span><span>travel '+f.travel+'ms</span><span>hold '+f.hold+'ms</span></div>';
-  }
-  el.innerHTML=h;
-  if(activeIdx>=0){var r=document.getElementById('fr'+activeIdx);if(r)r.scrollIntoView({block:'nearest'});}
-}
-function setStepping(on){
-  var bk=document.getElementById('bkBtn'),fw=document.getElementById('fwdBtn');
-  if(bk)bk.disabled=!on;if(fw)fw.disabled=!on;
-}
-
-function ensurePaused(){if(!testMode){testMode=true;fetch('/testmode?v=1');updatePauseBtn();}}
-function playBuild(){
-  parsedFrames=parseKfText();if(!parsedFrames.length)return;
-  ensurePaused();buildPaused=false;setStepping(false);
-  fetch('/testplay',{method:'POST',body:parsedFrames.map(function(f){return f.pos+', '+f.travel+', '+f.hold;}).join('\n')});
-  setBuildStatus('Playing...');renderFrameList(0);
-}
-function pauseBuild(){
-  buildPaused=!buildPaused;fetch('/testpause');
-  setStepping(buildPaused);setBuildStatus(buildPaused?'Paused':'Resuming...');
-}
-function stopBuild(){
-  buildPaused=false;looping=false;
-  var lb=document.getElementById('loopBtn');if(lb){lb.textContent='⟳ Loop: Off';lb.className='';}
-  setStepping(false);fetch('/teststop');renderFrameList(-1);setBuildStatus('Stopped');
-}
-function toggleLoop(){
-  looping=!looping;fetch('/testloop?v='+(looping?'1':'0'));
-  var b=document.getElementById('loopBtn');if(b){b.textContent='⟳ Loop: '+(looping?'On':'Off');b.className=looping?'on-green':'';}
-}
-function step(d){fetch('/teststep?d='+d);}
-
-function buildPreviewJson(){
-  var frames=parsedFrames.length?parsedFrames:parseKfText();if(!frames.length)return'';
-  var nameEl=document.getElementById('animName');
-  var name=nameEl?nameEl.value.trim()||'my_animation':'my_animation';
-  var zones=['close','near','far'].filter(function(z){var el=document.getElementById('az_'+z);return el&&el.checked;});
-  var kfLines=frames.map(function(f){return'    ['+f.pos+', '+f.travel+', '+f.hold+']';}).join(',\n');
-  return'{\n  "name": "'+name+'",\n  "zones": '+JSON.stringify(zones)+',\n  "keyframes": [\n'+kfLines+'\n  ]\n}';
-}
-function updatePreview(){var el=document.getElementById('jsonPreview');if(el)el.value=buildPreviewJson();}
-
-function addAnimation(){
-  var name=document.getElementById('animName').value.trim();
-  if(!name){setMsg('Name required','err');return;}
-  var zones=['close','near','far'].filter(function(z){return document.getElementById('az_'+z).checked;});
-  if(!zones.length){setMsg('Select at least one zone','err');return;}
-  var keyframes=parseKfText().map(function(f){return[f.pos,f.travel,f.hold];});
-  if(!keyframes.length){setMsg('No valid keyframes','err');return;}
-  var txt=document.getElementById('editor').value;
-  var data;try{data=JSON.parse(txt);}catch(e){setMsg('Fix JSON errors first','err');return;}
-  data.animations.push({name:name,zones:zones,keyframes:keyframes});
-  document.getElementById('editor').value=formatAnimJson(data);
-  currentAnims=data.animations;renderCards();
-  setMsg('"'+name+'" added — hit Save & Reload to persist','ok');
-}
-
-function formatAnimJson(data){
-  var out='{\n  "home": '+JSON.stringify(data.home||'home')+',\n  "animations": [\n';
-  (data.animations||[]).forEach(function(a,i){
-    out+='    {\n      "name": '+JSON.stringify(a.name)+',\n      "zones": '+JSON.stringify(a.zones)+',\n      "keyframes": [\n';
-    a.keyframes.forEach(function(kf,ki){out+='        '+JSON.stringify(kf)+(ki<a.keyframes.length-1?',':'')+'\n';});
-    out+='      ]\n    }'+(i<(data.animations||[]).length-1?',':'')+'\n';
-  });
-  return out+'  ]\n}';
-}
-function saveAnimations(){
-  var txt=document.getElementById('editor').value;
-  try{JSON.parse(txt);}catch(e){setMsg('Invalid JSON: '+e.message,'err');return;}
-  setMsg('Saving...','');
-  fetch('/animations/save',{method:'POST',headers:{'Content-Type':'application/json'},body:txt})
-    .then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t);});return r.text();})
-    .then(function(m){setMsg(m,'ok');loadFromDevice();})
-    .catch(function(e){setMsg('Save failed: '+e.message,'err');});
-}
-
-function setBuildStatus(t){var el=document.getElementById('buildStatus');if(el)el.textContent=t;}
-function setMsg(txt,type){var el=document.getElementById('pageMsg');if(el){el.textContent=txt;el.className='msg '+(type||'');}}
-
-function initAnimations(){restoreFormState();updatePreview();loadFromDevice();}
-</script>
 </body>
 </html>
 )rawhtml";
