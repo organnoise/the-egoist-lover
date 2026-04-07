@@ -72,18 +72,19 @@ h2{color:#fff;margin-bottom:10px;font-size:11px;letter-spacing:2px;text-transfor
 .btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
 textarea{width:100%;background:#000;border:1px solid #444;color:#eee;padding:8px;font-family:monospace;font-size:12px;resize:vertical;border-radius:2px}
 input[type=text],input[type=password]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;font-family:monospace;font-size:12px;border-radius:2px}
-#main{padding:16px 16px 48px;max-width:680px;margin:0 auto}
-#main.fading{opacity:0;transition:opacity .15s}
-#main.visible{opacity:1;transition:opacity .2s}
+#main{padding:16px 16px 48px;max-width:680px;margin:0 auto;opacity:1;transition:opacity .25s ease,padding-bottom .3s ease}
+#main.fading{opacity:0}
 #logPanel{position:fixed;bottom:0;left:0;right:0;background:#0d0d0d;border-top:1px solid #1e1e1e;z-index:300;font-family:monospace;font-size:11px}
 #logBar{display:flex;align-items:center;gap:8px;padding:5px 14px;cursor:pointer;color:#333;user-select:none;height:30px}
 #logBar:hover{color:#555}
 #logIcon{font-size:10px;width:10px}
 #logLabel{font-size:10px;text-transform:uppercase;letter-spacing:1px}
 #logCount{font-size:10px;color:#222;margin-left:4px}
-#logClear{margin-left:auto;padding:1px 8px;font-size:10px;cursor:pointer}
-#logBody{height:130px;overflow-y:auto;padding:6px 14px;color:#3a3a3a;white-space:pre-wrap;word-break:break-word;display:none;border-top:1px solid #1a1a1a}
-#logBody.open{display:block}
+#logScroll{margin-left:auto;padding:1px 8px;font-size:10px;cursor:pointer;border-color:#2a2a2a;color:#444}
+#logScroll.active{border-color:#444;color:#666}
+#logClear{padding:1px 8px;font-size:10px;cursor:pointer}
+#logBody{max-height:0;overflow:hidden;padding:0 14px;color:#3a3a3a;white-space:pre-wrap;word-break:break-word;transition:max-height .3s ease,padding .3s ease}
+#logBody.open{max-height:130px;overflow-y:auto;padding:6px 14px;border-top:1px solid #1a1a1a}
 .msg{font-size:11px;color:#555}
 .msg.ok{color:#0f0}
 .msg.err{color:#f66}
@@ -103,13 +104,13 @@ function toggleLog(){
   body.className=_logOpen?'open':'';
   document.getElementById('logIcon').textContent=_logOpen?'▼':'▶';
   document.getElementById('main').style.paddingBottom=_logOpen?'172px':'48px';
-  if(_logOpen&&_logAutoScroll)body.scrollTop=body.scrollHeight;
+  if(_logOpen&&_logAutoScroll)setTimeout(function(){body.scrollTop=body.scrollHeight;},320);
 }
 function toggleAutoScroll(e){
   if(e){e.preventDefault();e.stopPropagation();}
   _logAutoScroll=!_logAutoScroll;
   var b=document.getElementById('logScroll');
-  b.className=_logAutoScroll?'on-green':'';
+  b.className=_logAutoScroll?'active':'';
   b.title=_logAutoScroll?'Auto-scroll on — click to pause':'Auto-scroll paused — click to resume';
   if(_logAutoScroll){var el=document.getElementById('logBody');el.scrollTop=el.scrollHeight;}
 }
@@ -171,9 +172,11 @@ function toggleMute(){
 }
 
 // ── Page router (swup-style, no full reload) ───────────────
-var _routing=false;
+var _routing=false, _scrollPos={};
 function navigate(href){
-  if(_routing||location.pathname===new URL(href).pathname)return;
+  var destPath=new URL(href,location.href).pathname;
+  if(_routing||location.pathname===destPath)return;
+  _scrollPos[location.pathname]=window.scrollY;
   _routing=true;
   var main=document.getElementById('main');
   main.classList.add('fading');
@@ -183,26 +186,21 @@ function navigate(href){
       .then(function(html){
         var parser=new DOMParser();
         var doc=parser.parseFromString(html,'text/html');
-        // Swap main content
         var newMain=doc.getElementById('main');
         if(newMain)main.innerHTML=newMain.innerHTML;
-        // Update nav active state
         document.querySelectorAll('.nav-links a').forEach(function(a){
-          a.className=a.getAttribute('href')===new URL(href).pathname?'active':'';
+          a.className=a.getAttribute('href')===destPath?'active':'';
         });
-        // Update page title
         document.title=doc.title;
         history.pushState({},'',href);
-        // Call the init function for the page we just loaded
-        var path=new URL(href,location.href).pathname;
-        if(path==='/'||path==='/index.html')initDashboard();
-        else if(path==='/animations')initAnimations();
+        window.scrollTo(0,_scrollPos[destPath]||0);
+        if(destPath==='/'||destPath==='/index.html')initDashboard();
+        else if(destPath==='/animations')initAnimations();
         main.classList.remove('fading');
-        main.classList.add('visible');
         _routing=false;
       })
       .catch(function(){window.location.href=href;_routing=false;});
-  },150);
+  },250);
 }
 
 // Intercept nav link clicks and browser back/forward
@@ -451,7 +449,7 @@ static const char HTML_LOG[] PROGMEM = R"log(
     <span id="logIcon">▶</span>
     <span id="logLabel">Log</span>
     <span id="logCount"></span>
-    <button id="logScroll" onclick="toggleAutoScroll(event)" class="on-green" title="Auto-scroll on — click to pause">↓</button>
+    <button id="logScroll" onclick="toggleAutoScroll(event)" class="active" title="Auto-scroll on — click to pause">↓</button>
     <button id="logClear" onclick="clearLog(event)">Clear</button>
   </div>
   <div id="logBody"></div>
