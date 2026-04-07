@@ -193,14 +193,10 @@ function navigate(href){
         // Update page title
         document.title=doc.title;
         history.pushState({},'',href);
-        // Run new page's init script
-        var initScript=doc.getElementById('pageInit');
-        if(initScript){
-          var s=document.createElement('script');
-          s.textContent=initScript.textContent;
-          document.body.appendChild(s);
-          document.body.removeChild(s);
-        }
+        // Call the init function for the page we just loaded
+        var path=new URL(href,location.href).pathname;
+        if(path==='/'||path==='/index.html')initDashboard();
+        else if(path==='/animations')initAnimations();
         main.classList.remove('fading');
         main.classList.add('visible');
         _routing=false;
@@ -494,7 +490,7 @@ input[type=number]{background:#000;border:1px solid #444;color:#eee;padding:4px 
 </div>
 %HTML_LOG%
 <script>%JS_SHARED%</script>
-<script id="pageInit">initDashboard();</script>
+<script>initDashboard();</script>
 </body>
 </html>
 )rawhtml";
@@ -599,7 +595,7 @@ input[type=text]{flex:1;min-width:0}
 </div>
 %HTML_LOG%
 <script>%JS_SHARED%</script>
-<script id="pageInit">initAnimations();</script>
+<script>initAnimations();</script>
 </body>
 </html>
 )rawhtml";
