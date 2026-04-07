@@ -193,9 +193,9 @@ function navigate(href){
         });
         document.title=doc.title;
         history.pushState({},'',href);
-        window.scrollTo(0,_scrollPos[destPath]||0);
-        if(destPath==='/'||destPath==='/index.html')initDashboard();
-        else if(destPath==='/animations')initAnimations();
+        var savedY=_scrollPos[destPath]||0;
+        if(destPath==='/'||destPath==='/index.html')initDashboard(savedY);
+        else if(destPath==='/animations')initAnimations(savedY);
         main.classList.remove('fading');
         _routing=false;
       })
@@ -224,21 +224,26 @@ function updateDashboard(d){
   document.getElementById('dAnim').textContent=d.anim==='-'?'—':d.anim;
   document.getElementById('dCd').textContent=d.cd>=0?d.cd+'s':'—';
 }
-function loadWifiList(){
+function loadWifiList(scrollY){
   fetch('/wifi/list')
     .then(function(r){return r.json();})
     .then(function(list){
       var el=document.getElementById('wifiList');
       if(!el)return;
-      if(!list.length){el.innerHTML='<span style="color:#333;font-size:11px">No networks saved.</span>';return;}
-      el.innerHTML=list.map(function(s){
+      if(!list.length){el.innerHTML='<span style="color:#333;font-size:11px">No networks saved.</span>';}
+      else el.innerHTML=list.map(function(s){
         return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #222">'+
           '<span style="color:#eee">'+s+'</span>'+
           '<button onclick="deleteWifi(\''+s.replace(/'/g,"\\'")+'\')" style="padding:2px 8px;font-size:11px;border-color:#633;color:#f66">remove</button>'+
           '</div>';
       }).join('');
+      if(scrollY!==undefined)window.scrollTo(0,scrollY);
     })
-    .catch(function(){var el=document.getElementById('wifiList');if(el)el.innerHTML='<span style="color:#f66;font-size:11px">Load failed</span>';});
+    .catch(function(){
+      var el=document.getElementById('wifiList');
+      if(el)el.innerHTML='<span style="color:#f66;font-size:11px">Load failed</span>';
+      if(scrollY!==undefined)window.scrollTo(0,scrollY);
+    });
 }
 function addWifi(){
   var ssid=document.getElementById('wSSID').value.trim();
@@ -256,7 +261,7 @@ function applySettings(){
   q+='&SEN_ABS='+document.getElementById('SEN_ABS').value;
   fetch('/settings?'+q);
 }
-function initDashboard(){loadWifiList();}
+function initDashboard(scrollY){loadWifiList(scrollY);}
 
 // ── Animations page functions ───────────────────────────────
 var looping=false, buildPaused=false;
@@ -274,7 +279,7 @@ function onFrameUpdate(f){
     setBuildStatus('Frame '+(f+1)+(parsedFrames.length?' / '+parsedFrames.length:''));
   }
 }
-function loadFromDevice(){
+function loadFromDevice(scrollY){
   setMsg('Loading...','');
   fetch('/animations/json')
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
@@ -285,8 +290,12 @@ function loadFromDevice(){
       if(ed)ed.value=formatAnimJson(data);
       renderCards();
       setMsg('Loaded — '+currentAnims.length+' animations','ok');
+      if(scrollY!==undefined)window.scrollTo(0,scrollY);
     })
-    .catch(function(e){setMsg('Load failed: '+e.message,'err');});
+    .catch(function(e){
+      setMsg('Load failed: '+e.message,'err');
+      if(scrollY!==undefined)window.scrollTo(0,scrollY);
+    });
 }
 function renderCards(){
   var el=document.getElementById('animCards');
@@ -420,7 +429,7 @@ function saveAnimations(){
 }
 function setBuildStatus(t){var el=document.getElementById('buildStatus');if(el)el.textContent=t;}
 function setMsg(txt,type){var el=document.getElementById('pageMsg');if(el){el.textContent=txt;el.className='msg '+(type||'');}}
-function initAnimations(){restoreFormState();updatePreview();loadFromDevice();}
+function initAnimations(scrollY){restoreFormState();updatePreview();loadFromDevice(scrollY);}
 
 // Init shared systems
 wsConnect();
