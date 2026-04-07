@@ -96,14 +96,22 @@ var ws, testMode=false, muted=false;
 var _pauseClickTime=0;
 
 // ── Log panel ──────────────────────────────────────────────
-var _logOpen=false, _logLines=0;
+var _logOpen=false, _logLines=0, _logAutoScroll=true;
 function toggleLog(){
   _logOpen=!_logOpen;
   var body=document.getElementById('logBody');
   body.className=_logOpen?'open':'';
   document.getElementById('logIcon').textContent=_logOpen?'▼':'▶';
   document.getElementById('main').style.paddingBottom=_logOpen?'172px':'48px';
-  if(_logOpen)body.scrollTop=body.scrollHeight;
+  if(_logOpen&&_logAutoScroll)body.scrollTop=body.scrollHeight;
+}
+function toggleAutoScroll(e){
+  if(e){e.preventDefault();e.stopPropagation();}
+  _logAutoScroll=!_logAutoScroll;
+  var b=document.getElementById('logScroll');
+  b.className=_logAutoScroll?'on-green':'';
+  b.title=_logAutoScroll?'Auto-scroll on — click to pause':'Auto-scroll paused — click to resume';
+  if(_logAutoScroll){var el=document.getElementById('logBody');el.scrollTop=el.scrollHeight;}
 }
 function clearLog(e){
   if(e){e.preventDefault();e.stopPropagation();}
@@ -115,7 +123,7 @@ function appendLog(msg){
   _logLines++;
   var el=document.getElementById('logBody');
   el.textContent+=msg+'\n';
-  if(_logOpen)el.scrollTop=el.scrollHeight;
+  if(_logOpen&&_logAutoScroll)el.scrollTop=el.scrollHeight;
   document.getElementById('logCount').textContent='('+_logLines+')';
 }
 
@@ -151,14 +159,14 @@ function togglePause(){
 }
 function updatePauseBtn(){
   var b=document.getElementById('navPauseBtn');
-  b.textContent=testMode?'▶ Resume':'⏸ Pause';
+  b.textContent=testMode?'▶ Resume Tracking System':'⏸ Pause Tracking System';
   b.className=testMode?'on':'';
 }
 function toggleMute(){
   muted=!muted;
   fetch('/mute?v='+(muted?'1':'0'));
   var b=document.getElementById('navMuteBtn');
-  b.textContent=muted?'Unmute':'Mute';
+  b.textContent=muted?'Enable Servo':'Disable Servo';
   b.className=muted?'muted':'';
 }
 
@@ -269,9 +277,9 @@ static const char HTML_NAV[] PROGMEM = R"nav(
     <a href="/animations">Animations</a>
   </div>
   <div class="nav-right">
-    <button id="navPauseBtn" onclick="togglePause()">⏸ Pause</button>
-    <button id="navMuteBtn" onclick="toggleMute()">Mute</button>
-    <span id="wsDot" title="WebSocket">●</span>
+    <button id="navPauseBtn" onclick="togglePause()" title="Pause or resume the presence detection state machine — servo finishes its current animation first">⏸ Pause Tracking System</button>
+    <button id="navMuteBtn" onclick="toggleMute()" title="Stop the servo from physically moving — animations still run internally so state is preserved">Disable Servo</button>
+    <span id="wsDot" title="WebSocket connection status">●</span>
   </div>
 </nav>
 )nav";
@@ -283,6 +291,7 @@ static const char HTML_LOG[] PROGMEM = R"log(
     <span id="logIcon">▶</span>
     <span id="logLabel">Log</span>
     <span id="logCount"></span>
+    <button id="logScroll" onclick="toggleAutoScroll(event)" class="on-green" title="Auto-scroll on — click to pause">↓</button>
     <button id="logClear" onclick="clearLog(event)">Clear</button>
   </div>
   <div id="logBody"></div>
@@ -300,8 +309,12 @@ static const char PAGE_HTML[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Egoist Lover</title>
+<style>%CSS_SHARED%</style>
+</head>
+<body>
+%HTML_NAV%
+<div id="main" class="visible" style="max-width:580px">
 <style>
-%CSS_SHARED%
 .sr{display:flex;align-items:baseline;margin-bottom:10px}
 .sr:last-child{margin-bottom:0}
 .sl{width:110px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#444;flex-shrink:0}
@@ -312,12 +325,7 @@ label{width:190px;color:#777;flex-shrink:0}
 input[type=number]{background:#000;border:1px solid #444;color:#eee;padding:4px 6px;width:80px;font-family:monospace;font-size:12px;border-radius:2px}
 .hint-row{color:#444;font-size:11px;margin-left:8px}
 #applyBtn{width:100%;padding:10px;margin-top:4px}
-#main{max-width:580px}
 </style>
-</head>
-<body>
-%HTML_NAV%
-<div id="main" class="visible">
 %DASHBOARD_CONTENT%
 </div>
 %HTML_LOG%
@@ -393,8 +401,12 @@ static const char PAGE_ANIMATIONS[] PROGMEM = R"rawhtml(<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Egoist Lover — Animations</title>
+<style>%CSS_SHARED%</style>
+</head>
+<body>
+%HTML_NAV%
+<div id="main" class="visible">
 <style>
-%CSS_SHARED%
 #kfInput{height:110px}
 #jsonPreview{height:100px;color:#0a0}
 #editor{height:260px;color:#0f0}
@@ -419,10 +431,6 @@ input[type=text]{flex:1;min-width:0}
 .frame.active .fn{color:#0f0}
 #buildStatus{color:#555;font-size:11px;margin-top:8px}
 </style>
-</head>
-<body>
-%HTML_NAV%
-<div id="main" class="visible">
 %ANIMATIONS_CONTENT%
 </div>
 %HTML_LOG%
