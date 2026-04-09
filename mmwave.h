@@ -141,9 +141,64 @@ public:
     if (id != 0xFFFF) writeParam(id, value);
   }
 
-  // Reads a parameter from the sensor and prints its current value.
+  // Reads a parameter from the sensor and prints its current value to Serial.
   void readParam(uint16_t paramID) {
-    while (_serial.available() > 0) _serial.read();  // flush stale data
+    int32_t value = readParamValue(paramID);
+
+    Serial.print("Param 0x");
+    Serial.print(paramID, HEX);
+    Serial.print(" | ");
+
+    if (value < 0) {
+      Serial.println("no valid response found");
+      return;
+    }
+
+    switch (paramID) {
+      case PARAM_MIN_GATE:
+        Serial.print("Min Gate       | ");
+        Serial.print(value);
+        Serial.print(" gates = ~");
+        Serial.print(value * 0.2, 1);
+        Serial.println("m blind spot");
+        break;
+      case PARAM_MAX_GATE:
+        Serial.print("Max Gate       | ");
+        Serial.print(value);
+        Serial.print(" gates = ~");
+        Serial.print(value * 0.2, 1);
+        Serial.println("m max range");
+        break;
+      case PARAM_SENSITIVITY:
+        Serial.print("Sensitivity    | ");
+        Serial.print(value);
+        Serial.println("  (0=motion only, 1=+stationary, 2=+extended)");
+        break;
+      case PARAM_TRIGGER:
+        Serial.print("Trigger Thresh | ");
+        Serial.print(value);
+        Serial.println("  (energy level to flip absent->present)");
+        break;
+      case PARAM_ABSENCE_DELAY:
+        Serial.print("Absence Delay  | ");
+        Serial.print(value);
+        Serial.println("s  (delay before presence flips to OFF)");
+        break;
+      default:
+        Serial.print("Unknown        | ");
+        Serial.println(value);
+        break;
+    }
+  }
+
+  void readParam(const char* name) {
+    uint16_t id = _paramByName(name);
+    if (id != 0xFFFF) readParam(id);
+  }
+
+  // Reads a parameter and returns its value. Returns -1 if no response.
+  int32_t readParamValue(uint16_t paramID) {
+    while (_serial.available() > 0) _serial.read();
 
     uint8_t cmd[] = {
       0xFD, 0xFC, 0xFB, 0xFA,
@@ -166,63 +221,18 @@ public:
           response[i+2] == 0xFB && response[i+3] == 0xFA &&
           response[i+4] == 0x08 && response[i+5] == 0x00 &&
           response[i+6] == 0x08 && response[i+7] == 0x01) {
-
-        uint32_t value = (uint32_t)response[i+10]       |
+        return (int32_t)((uint32_t)response[i+10]       |
                          (uint32_t)response[i+11] << 8  |
                          (uint32_t)response[i+12] << 16 |
-                         (uint32_t)response[i+13] << 24;
-
-        Serial.print("Param 0x");
-        Serial.print(paramID, HEX);
-        Serial.print(" | ");
-
-        switch (paramID) {
-          case PARAM_MIN_GATE:
-            Serial.print("Min Gate       | ");
-            Serial.print(value);
-            Serial.print(" gates = ~");
-            Serial.print(value * 0.2, 1);
-            Serial.println("m blind spot");
-            break;
-          case PARAM_MAX_GATE:
-            Serial.print("Max Gate       | ");
-            Serial.print(value);
-            Serial.print(" gates = ~");
-            Serial.print(value * 0.2, 1);
-            Serial.println("m max range");
-            break;
-          case PARAM_SENSITIVITY:
-            Serial.print("Sensitivity    | ");
-            Serial.print(value);
-            Serial.println("  (0=motion only, 1=+stationary, 2=+extended)");
-            break;
-          case PARAM_TRIGGER:
-            Serial.print("Trigger Thresh | ");
-            Serial.print(value);
-            Serial.println("  (energy level to flip absent->present)");
-            break;
-          case PARAM_ABSENCE_DELAY:
-            Serial.print("Absence Delay  | ");
-            Serial.print(value);
-            Serial.println("s  (delay before presence flips to OFF)");
-            break;
-          default:
-            Serial.print("Unknown        | ");
-            Serial.println(value);
-            break;
-        }
-        return;
+                         (uint32_t)response[i+13] << 24);
       }
     }
-
-    Serial.print("Param 0x");
-    Serial.print(paramID, HEX);
-    Serial.println(" | no valid response found");
+    return -1;
   }
 
-  void readParam(const char* name) {
+  int32_t readParamValue(const char* name) {
     uint16_t id = _paramByName(name);
-    if (id != 0xFFFF) readParam(id);
+    return (id != 0xFFFF) ? readParamValue(id) : -1;
   }
 
   // Reads incoming bytes and assembles complete lines.

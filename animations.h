@@ -15,7 +15,7 @@
 // JSON format:
 //
 //   {
-//     "home": "home",
+//     "idle_animation": "home",
 //     "animations": [
 //       {
 //         "name": "nod",
@@ -196,10 +196,12 @@ bool loadAnimations() {
     // Zones
     anim.zones = 0;
     JsonArray zones = obj["zones"].as<JsonArray>();
-    if (!zones.isNull()) {
+    if (zones.isNull()) {
+      anim.zones = ZONE_ALL;  // no zones key at all — default to all zones
+    } else {
       for (const char* z : zones) anim.zones |= _zoneBit(z);
+      // explicit empty array [] means no zone assignment (e.g. home-only animation)
     }
-    if (anim.zones == 0) anim.zones = ZONE_ALL;  // default to all zones if unspecified
 
     // Keyframes
     JsonArray kfs = obj["keyframes"].as<JsonArray>();
@@ -225,8 +227,8 @@ bool loadAnimations() {
     animationCount++;
   }
 
-  // Resolve home pointer
-  const char* homeName = doc["home"] | "home";
+  // Resolve home pointer — support both new "idle_animation" key and old "home" key
+  const char* homeName = doc["idle_animation"] | doc["home"] | "home";
   for (int i = 0; i < animationCount; i++) {
     if (strcmp(allAnimations[i].name, homeName) == 0) {
       animHome = &allAnimations[i];

@@ -36,6 +36,15 @@ int RETRIGGER_DELAY_MS = 3000;
 // How long to wait for a valid distance reading before playing the home animation (ms)
 int ZONE_CHECK_TIMEOUT_MS = 4000;
 
+// mmWave sensor gate parameters
+int SEN_MIN_GATE  = 0;   // gates to ignore close range (blind spot)
+int SEN_MAX_GATE  = 8;   // maximum detection range in gates (~0.2m each)
+int SEN_ABS_DELAY = 3;   // seconds before presence flips to OFF
+
+// Servo angle clamp
+int SERVO_MIN_ANGLE = 40;   // minimum allowed servo position (degrees)
+int SERVO_MAX_ANGLE = 180;  // maximum allowed servo position (degrees)
+
 // ============================================================
 // DEBUG
 // Set to false to silence all [STATE] and [ANIMATION] messages
@@ -151,9 +160,9 @@ void setup() {
   initWebServer();            // starts WiFi — prints IP to Serial Monitor once
 
   mmwave.sendHexData("FDFCFBFA0800120000006400000004030201");
-  mmwave.writeParam("min gate",      0);
-  mmwave.writeParam("max gate",      3);
-  mmwave.writeParam("absence delay", 3);
+  mmwave.writeParam("min gate",      (uint32_t)SEN_MIN_GATE);
+  mmwave.writeParam("max gate",      (uint32_t)SEN_MAX_GATE);
+  mmwave.writeParam("absence delay", (uint32_t)SEN_ABS_DELAY);
 
   debugPrint("[SETUP] Home animation: ", animHome ? animHome->name : "NULL — not found!");
   debugPrint("--- Calibrating sensor, please wait ---");

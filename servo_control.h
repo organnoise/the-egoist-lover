@@ -40,6 +40,9 @@ const int SERVO_PIN    = 9;     // D9 on Arduino Nano ESP32
 const int SERVO_MIN_US = 544;   // microseconds at 0 degrees — tune to your servo
 const int SERVO_MAX_US = 2400;  // microseconds at 180 degrees — tune to your servo
 
+extern int SERVO_MIN_ANGLE;  // settable via web UI — clamps all servo output
+extern int SERVO_MAX_ANGLE;
+
 
 // ============================================================
 // INTERNAL STATE
@@ -61,6 +64,7 @@ static int toMicros(int degrees) {
 }
 
 static void writePos(int degrees) {
+  degrees  = constrain(degrees, SERVO_MIN_ANGLE, SERVO_MAX_ANGLE);
   servoPos = degrees;
   if (!servoMuted) servo.writeMicroseconds(toMicros(degrees));
 }
@@ -124,7 +128,7 @@ void tickAnimation() {
   } else {
     // Holding
     if (elapsed >= (unsigned long)kf.duration) {
-      travelStartPos = kf.position;
+      travelStartPos = constrain(kf.position, SERVO_MIN_ANGLE, SERVO_MAX_ANGLE);
       currentKeyframe++;
 
       if (currentKeyframe >= activeAnimation->keyframeCount) {
@@ -172,8 +176,8 @@ void stopAnimation() {
 // Used by the animation test tool step buttons while paused.
 void stepToKeyframe(int idx) {
   if (activeAnimation == nullptr) return;
-  if (idx < 0) idx = 0;
-  if (idx >= activeAnimation->keyframeCount) idx = activeAnimation->keyframeCount - 1;
+  if (idx < 0) idx = activeAnimation->keyframeCount - 1;
+  if (idx >= activeAnimation->keyframeCount) idx = 0;
   currentKeyframe = idx;
   animComplete    = false;
   isTravelling    = false;
