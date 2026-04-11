@@ -161,17 +161,39 @@ function wsConnect(){
       var d=JSON.parse(e.data);
       if(d.t==='s'){onStateMsg(d);return;}
       if(d.t==='tf'){onFrameUpdate(d.f);return;}
+      if(d.t==='h'){onHeartbeat(d);return;}
     }catch(ex){}
     appendLog(e.data);
   };
 }
 
+var _cdTimer=null,_cdEnd=0;
+function _startCdTimer(ms){
+  _cdEnd=Date.now()+ms;
+  if(_cdTimer)clearInterval(_cdTimer);
+  _cdTimer=setInterval(function(){
+    var rem=Math.max(0,_cdEnd-Date.now());
+    var el=document.getElementById('dCd');
+    if(el)el.textContent=rem+' ms';
+    if(rem===0){clearInterval(_cdTimer);_cdTimer=null;}
+  },100);
+}
+function _stopCdTimer(){
+  if(_cdTimer){clearInterval(_cdTimer);_cdTimer=null;}
+  var el=document.getElementById('dCd');if(el)el.textContent='—';
+}
 function onStateMsg(d){
   var tm=d.state==='TEST MODE';
   if(Date.now()-_pauseClickTime>1500){
     if(tm!==testMode){testMode=tm;updatePauseBtn();}
   }
   if(typeof updateDashboard==='function')updateDashboard(d);
+}
+function onHeartbeat(d){
+  var pr=document.getElementById('dPres');
+  if(!pr)return;
+  pr.textContent=d.pres?'YES  '+d.dist+' cm':'no';
+  pr.style.color=d.pres?'#0f0':'#444';
 }
 
 // ── Nav controls ───────────────────────────────────────────
@@ -259,7 +281,7 @@ function updateDashboard(d){
   pr.style.color=d.pres?'#0f0':'#444';
   document.getElementById('dZone').textContent=(d.zone==='-'||d.zone==='OUT OF RANGE')?'—':d.zone;
   document.getElementById('dAnim').textContent=d.anim==='-'?'—':d.anim;
-  document.getElementById('dCd').textContent=d.cd>=0?d.cd+' ms':'—';
+  if(d.cd_total>=0){_startCdTimer(d.cd_total);}else{_stopCdTimer();}
 }
 function loadWifiList(done){
   fetch('/wifi/list')
@@ -1040,14 +1062,29 @@ void wsBroadcast(String msg) {
 }
 
 void wsUpdateState(const char* stateName, const char* zone, const char* anim,
-                   bool presence, int distCm, int countdownMs) {
+                   bool presence, int distCm, int cdTotal) {
   String j = "{\"t\":\"s\",\"state\":\"";
   j += stateName; j += "\",\"zone\":\""; j += zone;
   j += "\",\"anim\":\""; j += anim;
   j += "\",\"pres\":"; j += presence ? "1" : "0";
   j += ",\"dist\":"; j += distCm;
-  j += ",\"cd\":"; j += countdownMs; j += "}";
+  j += ",\"cd_total\":"; j += cdTotal; j += "}";
   _wsServer.broadcastTXT(j);
+}
+
+void wsHeartbeat(bool presence, int distCm) {
+  String j = "{\"t\":\"h\",\"pres\":";
+  j += presence ? "1" : "0";
+  j += ",\"dist\":"; j += distCm; j += "}";
+  _wsServer.broadcastTXT(j);
+}
+
+void wsDiag() {
+  String msg = "[DIAG] heap: " + String(ESP.getFreeHeap()) + " free"
+             + " | min: "     + String(ESP.getMinFreeHeap())
+             + " | RSSI: "    + String(WiFi.RSSI())         + " dBm"
+             + " | clients: " + String(_wsServer.connectedClients());
+  wsBroadcast(msg);
 }
 
 bool isTestModeActive() { return _testModeActive; }
@@ -1317,9 +1354,13 @@ static void _handleTestStep() {
   _httpServer.send(200, "text/plain", "OK");
 }
 
+static void (*_wsOnClientConnect)() = nullptr;
+void wsSetConnectCallback(void (*cb)()) { _wsOnClientConnect = cb; }
+
 static void _wsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
-  if (type == WStype_CONNECTED && _startupLog.length() > 0) {
-    _wsServer.sendTXT(num, _startupLog);
+  if (type == WStype_CONNECTED) {
+    if (_startupLog.length() > 0) _wsServer.sendTXT(num, _startupLog);
+    if (_wsOnClientConnect) _wsOnClientConnect();
   }
 }
 

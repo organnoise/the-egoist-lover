@@ -171,6 +171,7 @@ void setup() {
   loadAnimations();
   buildDecks();
   initWebServer();            // starts WiFi — prints IP to Serial Monitor once
+  wsSetConnectCallback(broadcastCurrentState);
 
   mmwave.sendHexData("FDFCFBFA0800120000006400000004030201");
   mmwave.writeParam("min gate",      (uint32_t)SEN_MIN_GATE);
@@ -187,35 +188,59 @@ void setup() {
 // LOOP
 // ============================================================
 
+// Broadcast current state to all WS clients — called on state change and on new client connect
+void broadcastCurrentState() {
+  if (isTestModeActive()) {
+    wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
+    return;
+  }
+  int cdTotal = -1;
+  if (currentState == STATE_COOLDOWN)  cdTotal = max(0, activeCooldownMs  - (int)(millis() - cooldownStart));
+  if (currentState == STATE_RETRIGGER) cdTotal = max(0, activeRetriggerMs - (int)(millis() - retriggerStart));
+  const char* stStr;
+  switch (currentState) {
+    case STATE_IDLE:       stStr = "IDLE";       break;
+    case STATE_ZONE_CHECK: stStr = "ZONE CHECK"; break;
+    case STATE_ANIMATING:  stStr = "ANIMATING";  break;
+    case STATE_COOLDOWN:   stStr = "COOLDOWN";   break;
+    case STATE_RETRIGGER:  stStr = "RETRIGGER";  break;
+    default:               stStr = "IDLE";
+  }
+  wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
+                mmwave.presenceDetected, mmwave.detectedDistance, cdTotal);
+}
+
 void loop() {
 
   webServerTick();
 
-  // Update the status dashboard at 100ms intervals
-  static unsigned long _lastStateUpdate = 0;
-  if (millis() - _lastStateUpdate >= 100) {
-    _lastStateUpdate = millis();
-    if (isTestModeActive()) {
-      wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
-    } else {
-      int cd = -1;
-      const char* stStr;
-      switch (currentState) {
-        case STATE_IDLE:       stStr = "IDLE";       break;
-        case STATE_ZONE_CHECK: stStr = "ZONE CHECK"; break;
-        case STATE_ANIMATING:  stStr = "ANIMATING";  break;
-        case STATE_COOLDOWN:
-          stStr = "COOLDOWN";
-          cd = max(0, activeCooldownMs - (int)(millis() - cooldownStart));
-          break;
-        case STATE_RETRIGGER:
-          stStr = "RETRIGGER";
-          cd = max(0, activeRetriggerMs - (int)(millis() - retriggerStart));
-          break;
-        default: stStr = "IDLE";
-      }
-      wsUpdateState(stStr, zoneName(activeZone), getActiveAnimationName(),
-                    mmwave.presenceDetected, mmwave.detectedDistance, cd);
+  // Broadcast immediately on state change
+  {
+    static SystemState _lastWsState = (SystemState)255;
+    static bool _lastWsTm = false;
+    bool tm = isTestModeActive();
+    if (tm != _lastWsTm || (!tm && currentState != _lastWsState)) {
+      _lastWsTm    = tm;
+      _lastWsState = currentState;
+      broadcastCurrentState();
+    }
+  }
+
+  // Presence/distance heartbeat — keeps WS dot alive and presence panel current
+  {
+    static unsigned long _lastHb = 0;
+    if (millis() - _lastHb >= 500) {
+      _lastHb = millis();
+      wsHeartbeat(mmwave.presenceDetected, mmwave.detectedDistance);
+    }
+  }
+
+  // Diagnostic broadcast — heap, RSSI, connected client count
+  {
+    static unsigned long _lastDiag = 0;
+    if (millis() - _lastDiag >= 5000) {
+      _lastDiag = millis();
+      wsDiag();
     }
   }
 
