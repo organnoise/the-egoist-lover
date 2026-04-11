@@ -1452,6 +1452,7 @@ void initWebServer() {
 
   _wsServer.begin();
   _wsServer.onEvent(_wsEvent);
+  _wsServer.enableHeartbeat(15000, 3000, 2); // ping every 15s, 3s pong timeout, disconnect after 2 failures
   Serial.println("[WS] Port 81");
 
   _printCurrentSettings();
