@@ -41,6 +41,7 @@ extern int SEN_MAX_GATE;
 extern int SEN_ABS_DELAY;
 extern int SERVO_MIN_ANGLE;
 extern int SERVO_MAX_ANGLE;
+extern int COOLDOWN_VARIANCE;
 
 extern MmWave mmwave;
 
@@ -258,7 +259,7 @@ function updateDashboard(d){
   pr.style.color=d.pres?'#0f0':'#444';
   document.getElementById('dZone').textContent=(d.zone==='-'||d.zone==='OUT OF RANGE')?'—':d.zone;
   document.getElementById('dAnim').textContent=d.anim==='-'?'—':d.anim;
-  document.getElementById('dCd').textContent=d.cd>=0?d.cd+'s':'—';
+  document.getElementById('dCd').textContent=d.cd>=0?d.cd+' ms':'—';
 }
 function loadWifiList(done){
   fetch('/wifi/list')
@@ -290,16 +291,31 @@ function addWifi(){
 }
 function deleteWifi(ssid){fetch('/wifi/delete?ssid='+encodeURIComponent(ssid)).then(loadWifiList);}
 function applySettings(){
-  var keys=['ZONE_CLOSE_MAX','ZONE_NEAR_MAX','ZONE_FAR_MAX','COOLDOWN_CLOSE_MS','COOLDOWN_NEAR_MS','COOLDOWN_FAR_MS','RETRIGGER_DELAY_MS','ZONE_CHECK_TIMEOUT_MS'];
+  var keys=['ZONE_CLOSE_MAX','ZONE_NEAR_MAX','ZONE_FAR_MAX','COOLDOWN_CLOSE_MS','COOLDOWN_NEAR_MS','COOLDOWN_FAR_MS','RETRIGGER_DELAY_MS','ZONE_CHECK_TIMEOUT_MS','COOLDOWN_VARIANCE'];
   var q=keys.map(function(k){return k+'='+document.getElementById(k).value;}).join('&');
   q+='&SEN_MIN='+document.getElementById('SEN_MIN').value;
   q+='&SEN_MAX='+document.getElementById('SEN_MAX').value;
   q+='&SEN_ABS='+document.getElementById('SEN_ABS').value;
   q+='&SERVO_MIN='+document.getElementById('SERVO_MIN').value;
   q+='&SERVO_MAX='+document.getElementById('SERVO_MAX').value;
-  fetch('/settings?'+q);
+  fetch('/settings?'+q).then(function(){
+    var el=document.getElementById('applyMsg');
+    if(!el)return;
+    el.textContent='Settings applied';el.className='msg ok';
+    setTimeout(function(){el.textContent='';el.className='msg';},3000);
+  });
 }
-function initDashboard(done){loadWifiList(done);}
+function updateCooldownRanges(){
+  var pct=parseInt(document.getElementById('COOLDOWN_VARIANCE').value)||0;
+  ['COOLDOWN_CLOSE_MS','COOLDOWN_NEAR_MS','COOLDOWN_FAR_MS','RETRIGGER_DELAY_MS'].forEach(function(id){
+    var base=parseInt(document.getElementById(id).value)||0;
+    var el=document.getElementById(id+'_range');
+    if(!el)return;
+    if(pct>0){var r=Math.round(base*pct/100);el.textContent=(base-r)+' – '+(base+r)+' ms';}
+    else{el.textContent='';}
+  });
+}
+function initDashboard(done){loadWifiList(function(){updateCooldownRanges();if(done)done();});}
 
 // ── Animations page functions ───────────────────────────────
 var looping=false, buildPaused=false, _buildPlaying=false;
@@ -363,7 +379,7 @@ function editAnimation(idx){
     document.getElementById('az_'+z).checked=(anim.zones||[]).indexOf(z)!==-1;
   });
   document.getElementById('kfInput').value=anim.keyframes.map(function(kf){return kf.join(', ');}).join('\n');
-  onFormChange();updatePreview();
+  onFormChange();updatePreview();liveParseKf();
   var el=document.getElementById('buildAnimationCard');
   var navH=document.querySelector('nav').offsetHeight;
   window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY-navH,behavior:'smooth'});
@@ -718,11 +734,12 @@ static const char DASHBOARD_CONTENT[] PROGMEM = R"content(
 
 <div class="card">
 <h2>Cooldowns (ms) <span class="info-wrap"><button class="info-btn" onclick="tipToggle(this)">ⓘ</button><span class="info-tip">Controls how long the system waits after an animation before it can trigger again. Each zone has its own cooldown. Retrigger delay is how long to wait before re-animating if the person is still present. Zone check timeout is how long to wait for a valid distance reading — if it times out, the home animation plays instead. Values are in milliseconds.</span></span></h2>
-<div class="row"><label>Close cooldown</label>     <input type="number" id="COOLDOWN_CLOSE_MS"     value="%COOLDOWN_CLOSE_MS%"></div>
-<div class="row"><label>Near cooldown</label>      <input type="number" id="COOLDOWN_NEAR_MS"      value="%COOLDOWN_NEAR_MS%"></div>
-<div class="row"><label>Far cooldown</label>       <input type="number" id="COOLDOWN_FAR_MS"       value="%COOLDOWN_FAR_MS%"></div>
-<div class="row"><label>Retrigger delay</label>    <input type="number" id="RETRIGGER_DELAY_MS"    value="%RETRIGGER_DELAY_MS%"></div>
+<div class="row"><label>Close cooldown</label>     <input type="number" id="COOLDOWN_CLOSE_MS"     value="%COOLDOWN_CLOSE_MS%"     oninput="updateCooldownRanges()"><span id="COOLDOWN_CLOSE_MS_range"     class="hint-row"></span></div>
+<div class="row"><label>Near cooldown</label>      <input type="number" id="COOLDOWN_NEAR_MS"      value="%COOLDOWN_NEAR_MS%"      oninput="updateCooldownRanges()"><span id="COOLDOWN_NEAR_MS_range"      class="hint-row"></span></div>
+<div class="row"><label>Far cooldown</label>       <input type="number" id="COOLDOWN_FAR_MS"       value="%COOLDOWN_FAR_MS%"       oninput="updateCooldownRanges()"><span id="COOLDOWN_FAR_MS_range"       class="hint-row"></span></div>
+<div class="row"><label>Retrigger delay</label>    <input type="number" id="RETRIGGER_DELAY_MS"    value="%RETRIGGER_DELAY_MS%"    oninput="updateCooldownRanges()"><span id="RETRIGGER_DELAY_MS_range"    class="hint-row"></span></div>
 <div class="row"><label>Zone check timeout</label> <input type="number" id="ZONE_CHECK_TIMEOUT_MS" value="%ZONE_CHECK_TIMEOUT_MS%"></div>
+<div class="row"><label>Variance</label>           <input type="number" id="COOLDOWN_VARIANCE"     value="%COOLDOWN_VARIANCE%" min="0" max="50" oninput="updateCooldownRanges()"><span class="hint-row">% ±</span></div>
 </div>
 
 <div class="card">
@@ -738,7 +755,7 @@ static const char DASHBOARD_CONTENT[] PROGMEM = R"content(
 <div class="row"><label>Max angle</label><input type="number" id="SERVO_MAX" value="%SERVO_MAX%"><span class="hint-row">° maximum position</span></div>
 </div>
 
-<button id="applyBtn" onclick="applySettings()">Apply Settings</button>
+<button id="applyBtn" onclick="applySettings()">Apply Settings</button><span id="applyMsg" class="msg" style="margin-left:10px"></span>
 
 <div class="card" style="margin-top:12px">
 <h2>WiFi Networks <span class="info-wrap"><button class="info-btn" onclick="tipToggle(this)">ⓘ</button><span class="info-tip">The networks the Arduino tries to connect to at startup. It works through the list in order until one succeeds. Add your network name and password here. Removing a network stops it being tried on the next reboot. Changes take effect after restarting the Arduino.</span></span></h2>
@@ -918,6 +935,7 @@ static void _printCurrentSettings() {
   _logLine("Absence delay:        " + String(SEN_ABS_DELAY) + " s (sensor: " + (rAbs < 0 ? "?" : String(rAbs)) + " s)");
   _logLine("Servo min angle:      " + String(SERVO_MIN_ANGLE) + "°");
   _logLine("Servo max angle:      " + String(SERVO_MAX_ANGLE) + "°");
+  _logLine("Cooldown variance:    " + String(COOLDOWN_VARIANCE) + "%");
   _logLine("------------------------");
 }
 
@@ -926,7 +944,7 @@ static void _printCurrentSettings() {
 // EEPROM PERSISTENCE
 // ============================================================
 
-#define SETTINGS_MAGIC 0x48415434
+#define SETTINGS_MAGIC 0x48415435
 
 struct _Settings {
   uint32_t magic;
@@ -943,6 +961,7 @@ struct _Settings {
   int senAbsDelay;
   int servoMinAngle;
   int servoMaxAngle;
+  int cooldownVariance;
 };
 
 static void _saveSettings() {
@@ -961,6 +980,7 @@ static void _saveSettings() {
   s.senAbsDelay        = SEN_ABS_DELAY;
   s.servoMinAngle      = SERVO_MIN_ANGLE;
   s.servoMaxAngle      = SERVO_MAX_ANGLE;
+  s.cooldownVariance   = COOLDOWN_VARIANCE;
   EEPROM.put(0, s);
   EEPROM.commit();
 }
@@ -985,6 +1005,7 @@ static void _loadSettings() {
   SEN_ABS_DELAY         = s.senAbsDelay;
   SERVO_MIN_ANGLE       = s.servoMinAngle;
   SERVO_MAX_ANGLE       = s.servoMaxAngle;
+  COOLDOWN_VARIANCE     = s.cooldownVariance;
   _logLine("[EEPROM] Settings restored from flash");
 }
 
@@ -1019,13 +1040,13 @@ void wsBroadcast(String msg) {
 }
 
 void wsUpdateState(const char* stateName, const char* zone, const char* anim,
-                   bool presence, int distCm, int countdownSec) {
+                   bool presence, int distCm, int countdownMs) {
   String j = "{\"t\":\"s\",\"state\":\"";
   j += stateName; j += "\",\"zone\":\""; j += zone;
   j += "\",\"anim\":\""; j += anim;
   j += "\",\"pres\":"; j += presence ? "1" : "0";
   j += ",\"dist\":"; j += distCm;
-  j += ",\"cd\":"; j += countdownSec; j += "}";
+  j += ",\"cd\":"; j += countdownMs; j += "}";
   _wsServer.broadcastTXT(j);
 }
 
@@ -1080,6 +1101,7 @@ static String _assemblePage(const char* pageTemplate, const char* contentTemplat
   page.replace("%SEN_ABS%",              String(SEN_ABS_DELAY));
   page.replace("%SERVO_MIN%",            String(SERVO_MIN_ANGLE));
   page.replace("%SERVO_MAX%",            String(SERVO_MAX_ANGLE));
+  page.replace("%COOLDOWN_VARIANCE%",    String(COOLDOWN_VARIANCE));
 
   return page;
 }
@@ -1107,9 +1129,13 @@ static void _handleSettings() {
   if (_httpServer.hasArg("SEN_ABS")) { SEN_ABS_DELAY = _httpServer.arg("SEN_ABS").toInt(); mmwave.writeParam("absence delay", (uint32_t)SEN_ABS_DELAY); }
   if (_httpServer.hasArg("SERVO_MIN")) SERVO_MIN_ANGLE = constrain(_httpServer.arg("SERVO_MIN").toInt(), 0, 180);
   if (_httpServer.hasArg("SERVO_MAX")) SERVO_MAX_ANGLE = constrain(_httpServer.arg("SERVO_MAX").toInt(), 0, 180);
+  if (_httpServer.hasArg("COOLDOWN_VARIANCE")) COOLDOWN_VARIANCE = constrain(_httpServer.arg("COOLDOWN_VARIANCE").toInt(), 0, 50);
   _saveSettings();
   _httpServer.send(200, "text/plain", "OK");
   wsBroadcast("[SETTINGS] Applied and saved to flash");
+  wsBroadcast("[SETTINGS] Zones — close: " + String(ZONE_CLOSE_MAX) + " cm | near: " + String(ZONE_NEAR_MAX) + " cm | far: " + String(ZONE_FAR_MAX) + " cm");
+  wsBroadcast("[SETTINGS] Cooldowns — close: " + String(COOLDOWN_CLOSE_MS) + " ms | near: " + String(COOLDOWN_NEAR_MS) + " ms | far: " + String(COOLDOWN_FAR_MS) + " ms | retrigger: " + String(RETRIGGER_DELAY_MS) + " ms | variance: " + String(COOLDOWN_VARIANCE) + "%");
+  wsBroadcast("[SETTINGS] Servo — min: " + String(SERVO_MIN_ANGLE) + "° | max: " + String(SERVO_MAX_ANGLE) + "°");
   int32_t rMin = mmwave.readParamValue(MmWave::PARAM_MIN_GATE);
   int32_t rMax = mmwave.readParamValue(MmWave::PARAM_MAX_GATE);
   int32_t rAbs = mmwave.readParamValue(MmWave::PARAM_ABSENCE_DELAY);

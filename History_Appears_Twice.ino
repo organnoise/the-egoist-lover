@@ -45,6 +45,9 @@ int SEN_ABS_DELAY = 3;   // seconds before presence flips to OFF
 int SERVO_MIN_ANGLE = 40;   // minimum allowed servo position (degrees)
 int SERVO_MAX_ANGLE = 180;  // maximum allowed servo position (degrees)
 
+// Cooldown variance — percentage applied symmetrically (e.g. 20 = ±20%)
+int COOLDOWN_VARIANCE = 0;
+
 // ============================================================
 // DEBUG
 // Set to false to silence all [STATE] and [ANIMATION] messages
@@ -72,6 +75,10 @@ int activeZone = -1;
 unsigned long cooldownStart    = 0;
 unsigned long retriggerStart   = 0;
 unsigned long zoneCheckStart   = 0;
+
+// Actual durations with variance applied (set when each timer starts)
+int activeCooldownMs  = 0;
+int activeRetriggerMs = 0;
 
 // Countdown printing — tracks last printed second to avoid reprinting
 int lastPrintedSecond = -1;
@@ -135,6 +142,12 @@ int cooldownForZone(int zone) {
   }
 }
 
+int applyVariance(int base, int pct) {
+  if (pct <= 0) return base;
+  int range = base * pct / 100;
+  return base + (int)random(-range, range + 1);
+}
+
 const char* zoneName(int zone) {
   switch (zone) {
     case 0:  return "CLOSE";
@@ -178,9 +191,9 @@ void loop() {
 
   webServerTick();
 
-  // Update the status dashboard twice per second
+  // Update the status dashboard at 100ms intervals
   static unsigned long _lastStateUpdate = 0;
-  if (millis() - _lastStateUpdate >= 500) {
+  if (millis() - _lastStateUpdate >= 100) {
     _lastStateUpdate = millis();
     if (isTestModeActive()) {
       wsUpdateState("TEST MODE", "-", getActiveAnimationName(), false, 0, -1);
@@ -193,11 +206,11 @@ void loop() {
         case STATE_ANIMATING:  stStr = "ANIMATING";  break;
         case STATE_COOLDOWN:
           stStr = "COOLDOWN";
-          cd = max(0, (cooldownForZone(activeZone) - (int)(millis() - cooldownStart)) / 1000);
+          cd = max(0, activeCooldownMs - (int)(millis() - cooldownStart));
           break;
         case STATE_RETRIGGER:
           stStr = "RETRIGGER";
-          cd = max(0, (RETRIGGER_DELAY_MS - (int)(millis() - retriggerStart)) / 1000);
+          cd = max(0, activeRetriggerMs - (int)(millis() - retriggerStart));
           break;
         default: stStr = "IDLE";
       }
@@ -268,6 +281,7 @@ void loop() {
       if (isAnimationComplete()) {
         debugPrint("[STATE] Animation complete — entering cooldown for zone: ", zoneName(activeZone));
         cooldownStart     = millis();
+        activeCooldownMs  = applyVariance(cooldownForZone(activeZone), COOLDOWN_VARIANCE);
         lastPrintedSecond = -1;
         currentState      = STATE_COOLDOWN;
       }
@@ -276,15 +290,16 @@ void loop() {
 
     // ---------------------------------------------------------
     case STATE_COOLDOWN: {
-      printCountdown("[COOLDOWN]", cooldownStart, cooldownForZone(activeZone));
+      printCountdown("[COOLDOWN]", cooldownStart, activeCooldownMs);
 
       unsigned long elapsed = millis() - cooldownStart;
-      if (elapsed >= (unsigned long)cooldownForZone(activeZone)) {
+      if (elapsed >= (unsigned long)activeCooldownMs) {
         mmwave.readSerialData();
 
         if (isValidPresence() && !ranHomeAnimation) {
           debugPrint("[STATE] Cooldown complete — person still present, starting retrigger wait");
           retriggerStart    = millis();
+          activeRetriggerMs = applyVariance(RETRIGGER_DELAY_MS, COOLDOWN_VARIANCE);
           lastPrintedSecond = -1;
           currentState      = STATE_RETRIGGER;
         } else {
@@ -297,7 +312,7 @@ void loop() {
 
     // ---------------------------------------------------------
     case STATE_RETRIGGER: {
-      printCountdown("[RETRIGGER]", retriggerStart, RETRIGGER_DELAY_MS);
+      printCountdown("[RETRIGGER]", retriggerStart, activeRetriggerMs);
       mmwave.readSerialData();
 
       if (!isValidPresence()) {
@@ -307,7 +322,7 @@ void loop() {
       }
 
       unsigned long elapsed = millis() - retriggerStart;
-      if (elapsed >= (unsigned long)RETRIGGER_DELAY_MS) {
+      if (elapsed >= (unsigned long)activeRetriggerMs) {
         debugPrint("[STATE] Retrigger delay complete — checking zone again");
         waitingMessagePrinted = false;
         lastPrintedSecond     = -1;
