@@ -358,8 +358,22 @@ function onFrameUpdate(f){
 function loadFromDevice(done){
   setMsg('Loading...','');
   fetch('/animations/json')
-    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(r){
+      if(r.status===404){
+        var empty={idle_animation:'home',animations:[]};
+        currentAnims=[];currentHome='home';
+        var ed=document.getElementById('editor');
+        if(ed)ed.value=formatAnimJson(empty);
+        renderCards();
+        setMsg('No animations saved yet — add one to get started','');
+        if(done)done();
+        return null;
+      }
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.json();
+    })
     .then(function(data){
+      if(!data)return;
       currentAnims=data.animations||[];
       currentHome=data.idle_animation||data.home||'home';
       var ed=document.getElementById('editor');
@@ -1268,10 +1282,9 @@ static void _handleAnimationsSave() {
   if (deserializeJson(probe, body) != DeserializationError::Ok) { _httpServer.send(400, "text/plain", "Invalid JSON"); return; }
   Preferences prefs; prefs.begin(ANIM_NVS_NS, false);
   prefs.putString(ANIM_NVS_KEY, body); prefs.end();
+  _httpServer.send(200, "text/plain", "OK");
   loadAnimations(); buildDecks();
-  String resp = "Saved — " + String(animationCount) + " animations loaded";
-  wsBroadcast("[ANIM] " + resp);
-  _httpServer.send(200, "text/plain", resp);
+  wsBroadcast("[ANIM] Saved — " + String(animationCount) + " animations loaded");
 }
 
 static void _handleTestPage() {
@@ -1355,12 +1368,13 @@ static void _handleTestStep() {
 }
 
 static void (*_wsOnClientConnect)() = nullptr;
+static bool _pendingStateSync = false;
 void wsSetConnectCallback(void (*cb)()) { _wsOnClientConnect = cb; }
 
 static void _wsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
   if (type == WStype_CONNECTED) {
     if (_startupLog.length() > 0) _wsServer.sendTXT(num, _startupLog);
-    if (_wsOnClientConnect) _wsOnClientConnect();
+    _pendingStateSync = true; // deferred — unsafe to broadcastTXT from inside wsServer.loop()
   }
 }
 
@@ -1462,6 +1476,10 @@ void webServerTick() {
   ArduinoOTA.handle();
   _httpServer.handleClient();
   _wsServer.loop();
+  if (_pendingStateSync) {
+    _pendingStateSync = false;
+    if (_wsOnClientConnect) _wsOnClientConnect();
+  }
 }
 
 
